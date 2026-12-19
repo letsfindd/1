@@ -1412,7 +1412,9 @@ async function route(){
       meUid = user.uid;
       if (await isAdmin()) return showAdminApp();
     }
-    if (await adminSetupOpen()) return showAdminSetup();
+    let setupOpen = false;
+    try { setupOpen = await adminSetupOpen(); } catch (e) { setupOpen = false; }
+    if (setupOpen) return showAdminSetup();
     return showAdminLogin();
   }
   return startMember();
@@ -1444,7 +1446,7 @@ document.addEventListener('click', e => {
   if (at){ adminTab = at.dataset.atab; adminRender(); return; }
   const ad = e.target.closest('[data-adm]');
   if (ad){ adminAction(ad.dataset.adm, ad.dataset.id); return; }
-  if (e.target.closest('#admin-out')){ adminSignOut(); return; }
+  if (e.target.closest('#admin-out')){ adminSignOut().catch(err => toast(friendly(err))); return; }
 
   if (e.target.closest('#gclear')){ gq = ''; $('#gq').value = ''; render(); $('#gq').focus(); return; }
   const t = e.target.closest('#tabs button');
@@ -1566,9 +1568,9 @@ document.addEventListener('change', e => {
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal(); });
 document.addEventListener('click', e => {
   if (e.target.id === 'auth-toggle'){ e.preventDefault(); setAuthMode(authMode === 'signin' ? 'signup' : 'signin'); }
-  if (e.target.id === 'admin-back'){ e.preventDefault(); location.hash = ''; route(); }
+  if (e.target.id === 'admin-back'){ e.preventDefault(); location.hash = ''; route().catch(err => showFatal(friendly(err))); }
 });
-window.addEventListener('hashchange', route);
+window.addEventListener('hashchange', () => { route().catch(e => showFatal(friendly(e))); });
 
 /* ---------- Start ---------- */
 const slowTimer = setTimeout(() => {
