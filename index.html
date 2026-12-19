@@ -267,6 +267,39 @@ nav.tabs button{min-width:58px;font-size:11px;padding:6px 4px}
 .search-box input:focus{border-color:var(--green);box-shadow:0 0 0 4px var(--green-pale)}
 .search-box svg{position:absolute;left:18px;top:50%;transform:translateY(-50%);width:20px;height:20px;fill:none;stroke:var(--text-muted);stroke-width:2;stroke-linecap:round;pointer-events:none}
 .modal-open{overflow:hidden}
+.rail{display:none}
+.rail-card{background:var(--cream);border:1px solid var(--border);border-radius:14px;padding:16px}
+.rail h3{font-size:12px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:var(--green-light);margin:0 0 12px}
+.rail-tabs{display:flex;gap:6px}
+.rail-tabs button{flex:1;border:1px solid var(--border);background:#fff;border-radius:10px;padding:7px 6px;font-size:12.5px;cursor:pointer;color:var(--text-mid)}
+.rail-tabs button.on{background:var(--green);border-color:var(--green);color:#fff;font-weight:600}
+.rail-conv{display:flex;align-items:center;gap:10px;width:100%;background:none;border:0;padding:10px 8px;border-radius:10px;cursor:pointer;text-align:left}
+.rail-conv:hover{background:#fff}
+.rail-conv .t{flex:1;min-width:0}
+.rail-conv .n{font-weight:600;font-size:14px}
+.rail-conv .p{font-size:12.5px;color:var(--text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rail-conv.unread .p{color:var(--text);font-weight:600}
+.rail-conv small{color:var(--text-muted);font-size:11.5px;white-space:nowrap}
+.rail-item{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:9px 0;border-bottom:1px solid var(--border);font-size:13.5px}
+.rail-item:last-child{border-bottom:0}
+.rail-item .btn{padding:4px 10px;font-size:12.5px}
+.rail-note{padding:9px 0;border-bottom:1px solid var(--border)}
+.rail-note:last-of-type{border-bottom:0}
+@media (min-width:1100px){
+  nav.tabs{top:124px;bottom:0;left:0;right:auto;width:220px;height:auto;flex-direction:column;justify-content:flex-start;gap:4px;padding:18px 14px;border-top:0;border-right:1px solid var(--border);box-shadow:none}
+  nav.tabs button{flex-direction:row;justify-content:flex-start;gap:12px;min-width:0;width:100%;padding:12px 14px;border-radius:12px;font-size:14.5px}
+  nav.tabs button.on{background:var(--green-pale);color:var(--green)}
+  nav.tabs button.on::after{display:none}
+  nav.tabs .badge{position:static;margin-left:auto}
+  main{max-width:none;margin:0 0 0 220px;padding:34px 36px 60px;padding-right:0}
+  main > *{max-width:none}
+  .grid{grid-template-columns:repeat(auto-fill,minmax(260px,1fr))}
+  .rail{display:flex;flex-direction:column;gap:16px;position:fixed;top:124px;right:0;bottom:0;width:360px;overflow-y:auto;background:var(--surface);border-left:1px solid var(--border);padding:20px 18px 40px;z-index:4}
+  .rail .search-box{margin-bottom:12px}
+  .rail .search-box input{padding:11px 14px 11px 40px;font-size:14px;border-radius:12px}
+  .rail .search-box svg{left:14px;width:17px;height:17px}
+  main{margin-right:360px}
+}
 </style>
 </head>
 <body>
@@ -420,6 +453,7 @@ nav.tabs button{min-width:58px;font-size:11px;padding:6px 4px}
     </div>
   </header>
   <main id="app"></main>
+  <aside class="rail" id="rail" aria-label="Inbox and important items"></aside>
   <nav class="tabs" id="tabs" aria-label="Main">
     <button data-tab="discover" class="on"><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/></svg>Discover</button>
     <button data-tab="matches"><svg class="i" viewBox="0 0 24 24"><path d="M12 20.5s-7.5-4.5-7.5-10.2A4.3 4.3 0 0 1 12 7.6a4.3 4.3 0 0 1 7.5 2.7c0 5.7-7.5 10.2-7.5 10.2z"/></svg>Matches<span class="badge" id="n-matches" hidden></span></button>
@@ -745,7 +779,7 @@ async function refreshAll(doRender = true){
     await loadMessages();
     await loadNotices();
   } catch (e) { toast(friendly(e)); }
-  if (doRender) render(); else updateBadges();
+  if (doRender) render(); else { updateBadges(); renderRailList(); }
 }
 
 /* ---------- Actions ---------- */
@@ -1242,6 +1276,7 @@ function renderNow(){
   $('#gclear').hidden = !searching;
   $('#who').innerHTML = `Signed in as <b>${esc(me.name)}</b>`;
   updateBadges();
+  renderRail();
 }
 // Redraws keep the scroll position, so saving or updating never jumps the page back to the top
 function render(){
@@ -1765,6 +1800,64 @@ function deactivatedOverWeek(id){
   return !!(acc.deactivated_at && acc.deactivated_at.toDate && (Date.now() - acc.deactivated_at.toDate().getTime()) > 7 * DAY);
 }
 
+/* ---------- Desktop panel: inbox and important items ---------- */
+let railFilter = 'all', railQuery = '';
+function railAll(){ return PEOPLE.filter(p => rel[p.id] === 'connected'); }
+function railConversations(){
+  let list = railAll().sort((a, b) => ((lastMsg(b.id) || {}).at || 0) - ((lastMsg(a.id) || {}).at || 0));
+  if (railFilter === 'unread') list = list.filter(p => unread[p.id]);
+  if (railFilter === 'read') list = list.filter(p => !unread[p.id]);
+  const q = railQuery.trim().toLowerCase();
+  if (q) list = list.filter(p => p.name.toLowerCase().includes(q));
+  return list;
+}
+function renderRailList(){
+  const el = $('#rail-list');
+  if (!el) return;
+  el.innerHTML = railConversations().map(p => {
+    const lm = lastMsg(p.id);
+    const isUnread = !!unread[p.id];
+    const preview = lm ? (lm.from === 'me' ? 'You: ' : '') + lm.text : 'No messages yet';
+    return `<button class="rail-conv ${isUnread ? 'unread' : ''}" data-act="open" data-id="${p.id}">
+      <div class="avatar" style="width:36px;height:36px;font-size:12px;background:${tone(p.id)};color:${toneInk(p.id)}">${initials(p.name)}</div>
+      <div class="t"><div class="n">${esc(p.name)}</div><div class="p">${esc(preview)}</div></div>
+      <small>${esc(timeLabel(lm && lm.at))}</small>${isUnread ? '<span class="udot" aria-label="Unread"></span>' : ''}
+    </button>`;
+  }).join('') || '<div class="hint" style="padding:10px 8px">No conversations here yet.</div>';
+}
+function renderRail(){
+  const rail = $('#rail');
+  if (!rail || !me) return;
+  const all = railAll();
+  const unreadN = all.filter(p => unread[p.id]).length;
+  const readN = all.length - unreadN;
+  const tabBtn = (v, label, n) => `<button data-rail="${v}" class="${railFilter === v ? 'on' : ''}">${label} ${n}</button>`;
+  const requests = Object.values(rel).filter(v => v === 'received').length;
+  const matches = profileComplete() && hasLocation() ? PEOPLE.filter(p => filterPass(p) && !rel[p.id] && score(p) >= 50).length : 0;
+  const notes = notices.slice(0, 3);
+  rail.innerHTML = `
+    <div class="rail-card">
+      <h3>Inbox</h3>
+      <div class="search-box"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/></svg><input type="search" id="rail-search" value="${esc(railQuery)}" placeholder="Search messages" aria-label="Search messages"></div>
+      <div class="rail-tabs">${tabBtn('all', 'All', all.length)}${tabBtn('unread', 'Unread', unreadN)}${tabBtn('read', 'Read', readN)}</div>
+      <div id="rail-list" style="margin-top:10px"></div>
+    </div>
+    <div class="rail-card">
+      <h3>Important</h3>
+      <div class="rail-item"><span>Requests waiting</span><button class="btn quiet" data-goto="requests">${requests}</button></div>
+      <div class="rail-item"><span>Connections</span><button class="btn quiet" data-goto="connections">${all.length}</button></div>
+      <div class="rail-item"><span>Matches for you</span><button class="btn quiet" data-goto="matches">${matches}</button></div>
+      <div class="rail-item"><span>Profile</span>${profileComplete() ? '<span class="tag shared">Complete</span>' : '<button class="btn quiet" data-goto="me">Finish</button>'}</div>
+      <div class="rail-item"><span>Location</span>${hasLocation() ? '<span class="tag shared">On</span>' : '<button class="btn quiet" data-goto="discover">Allow</button>'}</div>
+    </div>
+    <div class="rail-card">
+      <h3>Notifications</h3>
+      ${notes.map(n => `<div class="rail-note"><b style="font-size:13.5px">${esc(n.title || '')}</b><p class="hint" style="margin:3px 0 0">${esc((n.message || '').slice(0, 120))}</p></div>`).join('') || '<p class="hint" style="margin:0">No notifications.</p>'}
+      <button class="btn quiet" data-goto="messages" style="margin-top:6px">See all</button>
+    </div>`;
+  renderRailList();
+}
+
 /* ---------- Location access (required for matches and people search) ---------- */
 let locationError = '';
 function hasLocation(){ return !!me && me.lat != null && me.lng != null; }
@@ -1854,6 +1947,10 @@ document.addEventListener('click', e => {
   if (e.target.closest('#gclear')){ gq = ''; $('#gq').value = ''; render(); $('#gq').focus(); return; }
   const t = e.target.closest('#tabs button');
   if (t){ tab = t.dataset.tab; openThread = null; gq = ''; $('#gq').value = ''; render(); window.scrollTo(0,0); return; }
+  const rf = e.target.closest('[data-rail]');
+  if (rf){ railFilter = rf.dataset.rail; renderRail(); return; }
+  const gt = e.target.closest('[data-goto]');
+  if (gt){ tab = gt.dataset.goto; openThread = null; gq = ''; $('#gq').value = ''; render(); window.scrollTo(0, 0); return; }
   const sc = e.target.closest('[data-scope]');
   if (sc){ filters.scope = sc.dataset.scope; render(); return; }
 
@@ -1954,6 +2051,7 @@ document.addEventListener('input', e => {
   const el = e.target;
   if (el.id === 'gq'){ gq = el.value; render(); return; }
   if (el.id === 'admin-search'){ adminQuery = el.value; renderAdminTable(); return; }
+  if (el.id === 'rail-search'){ railQuery = el.value; renderRailList(); return; }
   if (el.dataset.trait){
     me.traits[el.dataset.trait] = +el.value;
     el.previousElementSibling.lastElementChild.textContent = el.value;
