@@ -300,6 +300,10 @@ nav.tabs button{min-width:58px;font-size:11px;padding:6px 4px}
   .rail .search-box svg{left:14px;width:17px;height:17px}
   main{margin-right:360px}
 }
+.top-title{flex:1;min-width:0;padding-left:10px;color:rgba(255,255,255,.92);font-size:15px;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.top-title b{color:var(--gold);font-weight:600}
+.top-title small{display:block;color:rgba(255,255,255,.68);font-size:12.5px}
+@media (max-width:639px){.top-title small{display:none}}
 </style>
 </head>
 <body>
@@ -432,6 +436,7 @@ nav.tabs button{min-width:58px;font-size:11px;padding:6px 4px}
       <button data-atab="messages">Messages</button>
       <button data-atab="reports">Reports</button>
       <button data-atab="notices">Notices</button>
+      <button data-atab="blocks">Blocks</button>
     </nav>
   </header>
   <main id="admin-main"></main>
@@ -442,6 +447,7 @@ nav.tabs button{min-width:58px;font-size:11px;padding:6px 4px}
   <header class="topbar">
     <div class="topbar-inner">
       <div class="logo"><span class="flag"><i class="r"></i><i class="g"></i><i class="b"></i></span><div class="wordmark">letsfind</div></div>
+      <div class="top-title" id="top-title"></div>
       <div class="hello" id="who"></div>
     </div>
     <div class="gsearch-wrap">
@@ -477,6 +483,7 @@ nav.tabs button{min-width:58px;font-size:11px;padding:6px 4px}
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-functions-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-storage-compat.js"></script>
 <script>
 /* ---------- Configuration ---------- */
 const CONFIG = {
@@ -488,7 +495,9 @@ const CONFIG = {
     storageBucket: 'letsfind-76f85.firebasestorage.app',
     messagingSenderId: '366955917724',
     appId: '1:366955917724:web:d67291dcf3fb9cedcb9859'
-  }
+  },
+  // Web Push key from Firebase Console > Project settings > Cloud Messaging > Web Push certificates
+  vapidKey: 'PASTE-VAPID-KEY-HERE'
 };
 // Show any hidden problem on the sign-in screen, so it can be read on a phone
 function showFatal(msg){
@@ -504,6 +513,7 @@ const db = firebase.firestore();
 // Use a connection method that works through most networks, proxies and ad blockers
 db.settings({experimentalForceLongPolling: true});
 const fns = firebase.functions();
+const storage = firebase.storage();
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -515,8 +525,8 @@ const DEFAULT_TRAITS = {social:50, openness:50, adventure:50, calm:50};
 const NEARBY_KM = 30;
 const USERNAME_RE = /^[a-z0-9_.]{3,20}$/;
 const SUB_OPTIONS = {
-  Music: ['Afrobeats','Highlife','Hip-hop','Gospel','R&B','Amapiano','Reggae','Jazz','Pop','Rock'],
-  Movies: ['Action','Comedy','Romance','Horror','Thriller','Drama','Sci-fi','Documentary'],
+  Music: ['Afrobeats','Afropop','Highlife','Hip-hop','Drill','Gospel','R&B','Soul','Amapiano','Dancehall','Reggae','Jazz','Blues','Pop','Rock','Indie','Electronic','Classical','Country','Latin','K-pop'],
+  Movies: ['Action','Adventure','Comedy','Romance','Horror','Thriller','Mystery','Crime','Drama','Sci-fi','Fantasy','Superhero','Animation','Musical','Family','Documentary','Biography','War','Western','Nollywood','Bollywood'],
   Anime: ['Shonen','Shojo','Slice of life','Mecha','Isekai','Sports','Psychological','Romance'],
   Gaming: ['Mobile','PC','Console','Strategy','Role-playing','Racing','Puzzle','Esports'],
   Reading: ['Fiction','Non-fiction','Romance','Fantasy','Self-help','Mystery','Poetry','History'],
@@ -535,10 +545,11 @@ let rowsByUid = {};         // uid -> connection row {id, from, to, status, bloc
 let msgs = {};              // uid -> [{id, from:'me'|'them', text, at, read}]
 let unread = {};            // uid -> true
 let suspendedIds = new Set();
-let filters = {scope:'all', gender:'all', ageMin:18, ageMax:45, maxKm:500, name:''};
+let filters = {scope:'all', gender:'all', ageMin:18, ageMax:45, maxKm:500, name:'', interest:''};
 let tab = 'discover', gq = '', openThread = null;
 let modalFns = [], picker = null, authMode = 'signin', pollTimer = null;
 let adminQuery = '';
+let blockQuery = '';
 let adminTab = 'users';
 let A = {profiles:[], susp:new Set(), conns:[], msgs:[]};
 
@@ -606,7 +617,10 @@ function filterPass(p){
   if (filters.scope === 'afar' && (p.km == null || p.km <= NEARBY_KM)) return false;
   return true;
 }
-function discoverPass(p){ return filterPass(p) && matchesName(p, filters.name); }
+function discoverPass(p){
+  return filterPass(p) && matchesName(p, filters.name)
+    && (!filters.interest || p.interests.some(i => sameWord(i, filters.interest)));
+}
 const person = id => PEOPLE.find(p => p.id === id);
 const nameOf = uid => { const p = person(uid); return p ? p.name : 'Member'; };
 function haversine(lat1, lng1, lat2, lng2){
@@ -623,7 +637,10 @@ function timeLabel(at){
     : d.toLocaleDateString(undefined, {month:'short', day:'numeric'});
 }
 function lastMsg(id){ const l = msgs[id] || []; return l[l.length - 1]; }
-function matchBadge(p){ return profileComplete() ? `<span class="pmatch">${score(p)}% match</span>` : ''; }
+function matchBadge(p){
+  const v = p.verified ? '<span class="pmatch" style="background:var(--gold);color:var(--green)">✓ Verified</span>' : '';
+  return v + (profileComplete() ? `<span class="pmatch">${score(p)}% match</span>` : '');
+}
 function openers(p){
   const sh = shared(p);
   if (sh.length){
@@ -712,7 +729,7 @@ function toPerson(r){
   const km = (me.lat != null && r.lat != null) ? Math.round(haversine(me.lat, me.lng, r.lat, r.lng)) : null;
   return {
     id: r.user_id, name: r.name || 'Member', age: r.age || 25, gender: r.gender || 'woman',
-    lookingFor: r.looking_for || 'man', city: r.city || '', region: r.region || '', bio: r.bio || '',
+    lookingFor: r.looking_for || 'man', city: r.city || '', region: r.region || '', verified: !!r.verified, bio: r.bio || '',
     interests: r.interests || [], subs: r.subs || {}, traits: r.traits || {...DEFAULT_TRAITS}, km
   };
 }
@@ -726,6 +743,9 @@ async function loadMe(){
   if (!accSnap.exists) throw new Error('Account record not found. Contact the administrator.');
   const profSnap = await db.collection('profiles').doc(meUid).get();
   me = toMe(profSnap.exists ? profSnap.data() : null, accSnap.data());
+  me.pushOn = !!(accSnap.data().push_tokens && accSnap.data().push_tokens.length);
+  const vSnap = await db.collection('verifications').doc(meUid).get();
+  me.verifyStatus = vSnap.exists ? vSnap.data().status : null;
 }
 async function loadSuspended(){
   const snap = await db.collection('suspensions').where('suspended', '==', true).get();
@@ -1094,6 +1114,10 @@ function filtersInner(){
         </div>
       </div>
     </div>
+    <div class="field">
+      <label class="label" for="f-interest">Interest</label>
+      <select id="f-interest" data-f="interest"><option value="">Any interest</option>${ALL_INTERESTS.map(i => `<option value="${i}" ${filters.interest===i?'selected':''}>${i}</option>`).join('')}</select>
+    </div>
     <div class="field" style="margin:0">
       <span class="label" id="dist-label">Maximum distance: ${filters.maxKm >= 500 ? 'no limit' : filters.maxKm + ' km'}</span>
       <input type="range" min="5" max="500" step="5" value="${filters.maxKm}" data-f="maxKm" aria-label="Maximum distance">
@@ -1275,6 +1299,7 @@ function renderNow(){
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', !searching && b.dataset.tab === tab));
   $('#gclear').hidden = !searching;
   $('#who').innerHTML = `Signed in as <b>${esc(me.name)}</b>`;
+  $('#top-title').innerHTML = topTitle();
   updateBadges();
   renderRail();
 }
@@ -1433,6 +1458,8 @@ async function adminLoad(){
   });
   A.reports = reports.docs.map(d => ({id: d.id, ...d.data()}));
   A.notices = notes.docs.map(d => ({id: d.id, ...d.data()})).sort((x, y) => tsOf(y) - tsOf(x));
+  const vs = await db.collection('verifications').where('status', '==', 'pending').get();
+  A.verifs = vs.docs.map(d => ({id: d.id, ...d.data()}));
 }
 function adminNameOf(uid){
   const p = A.profiles.find(x => x.id === uid);
@@ -1471,6 +1498,21 @@ function renderAdminTable(){
           ${deactivatedOverWeek(o.id) ? `<button class="btn danger" data-adm="purge" data-id="${o.id}">Purge</button>` : ''}
         </td></tr>`;
     }).join('') || '<tr><td colspan="6" class="hint">No members match this search.</td></tr>'}
+    </tbody></table>`;
+}
+function renderBlocksTable(){
+  const el = $('#blocks-table');
+  if (!el) return;
+  const q = blockQuery.trim().toLowerCase();
+  const rows = A.conns.filter(c => c.status === 'blocked').map(c => {
+    const by = c.blocked_by || c.from_id;
+    const target = by === c.from_id ? c.to_id : c.from_id;
+    return {id: c.id, by, target};
+  }).filter(r => !q || adminNameOf(r.by).toLowerCase().includes(q) || adminNameOf(r.target).toLowerCase().includes(q));
+  el.innerHTML = `<table class="atable"><thead><tr><th>Blocked by</th><th>Blocked member</th><th></th></tr></thead><tbody>
+    ${rows.map(r => `<tr><td>${esc(adminNameOf(r.by))}</td><td>${esc(adminNameOf(r.target))}</td>
+      <td class="aact"><button class="btn danger" data-adm="delconn" data-id="${r.id}">Remove block</button></td></tr>`).join('')
+      || '<tr><td colspan="3" class="hint">No blocks match this search.</td></tr>'}
     </tbody></table>`;
 }
 function adminRender(){
@@ -1530,6 +1572,27 @@ function adminRender(){
         }).join('') || '<tr><td colspan="4" class="hint">No open reports.</td></tr>'}
         </tbody></table>
       </div>`;
+  } else if (adminTab === 'verify'){
+    main.innerHTML = `<h1>Verification</h1>
+      <p class="lead">Review ID photos submitted by members. Approving adds a verified badge to their profile. The photo is only visible to admins.</p>
+      <div class="panel" style="padding:0;overflow:auto">
+        <table class="atable"><thead><tr><th>Member</th><th>Submitted</th><th></th></tr></thead><tbody>
+        ${A.verifs.map(v => `<tr>
+          <td>${esc(adminNameOf(v.id))}</td>
+          <td>${esc(timeLabel(v.created_at && v.created_at.toDate ? v.created_at.toDate() : null))}</td>
+          <td class="aact">
+            <button class="btn quiet" data-adm="verify-view" data-id="${v.id}">View ID</button>
+            <button class="btn primary" data-adm="verify-approve" data-id="${v.id}">Approve</button>
+            <button class="btn danger" data-adm="verify-reject" data-id="${v.id}">Reject</button>
+          </td></tr>`).join('') || '<tr><td colspan="3" class="hint">No IDs waiting for review.</td></tr>'}
+        </tbody></table>
+      </div>`;
+  } else if (adminTab === 'blocks'){
+    main.innerHTML = `<h1>Blocks</h1>
+      <p class="lead">Who has blocked whom. Search to find repeat problem accounts.</p>
+      <div class="search-box"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/></svg><input type="search" id="blocks-search" value="${esc(blockQuery)}" placeholder="Search by name" aria-label="Search blocks"></div>
+      <div class="panel" style="padding:0;overflow:auto"><div id="blocks-table"></div></div>`;
+    renderBlocksTable();
   } else {
     main.innerHTML = `<h1>Notifications</h1>
       <p class="lead">Send a message to every user. It appears in their Messages tab.</p>
@@ -1667,6 +1730,9 @@ function renderNotices(){
 }
 
 /* ---------- Reports ---------- */
+function removeConnection(uid){
+  return run(() => db.collection('connections').doc(pairOf(meUid, uid)).delete(), `Removed ${first(person(uid))} from your connections`);
+}
 function openReport(uid){
   const p = person(uid);
   modal(`Report ${first(p)}`, `
@@ -1783,6 +1849,25 @@ async function adminExtra(act, id){
     toast('Notification sent to all users'); return true;
   }
   if (act === 'delnotice'){ await db.collection('notices').doc(id).delete(); toast('Notification deleted'); return true; }
+  if (act === 'verify-view'){
+    const v = A.verifs.find(x => x.id === id);
+    const url = await storage.ref(v.path).getDownloadURL();
+    window.open(url, '_blank', 'noopener');
+    return true;
+  }
+  if (act === 'verify-approve'){
+    const batch = db.batch();
+    batch.update(db.collection('verifications').doc(id), {status: 'approved'});
+    batch.update(db.collection('profiles').doc(id), {verified: true});
+    await batch.commit();
+    toast('Member verified');
+    return true;
+  }
+  if (act === 'verify-reject'){
+    await db.collection('verifications').doc(id).update({status: 'rejected'});
+    toast('Verification rejected');
+    return true;
+  }
   return false;
 }
 function statusTag(id){
@@ -1798,6 +1883,32 @@ function statusTag(id){
 function deactivatedOverWeek(id){
   const acc = A.accounts[id] || {};
   return !!(acc.deactivated_at && acc.deactivated_at.toDate && (Date.now() - acc.deactivated_at.toDate().getTime()) > 7 * DAY);
+}
+
+/* ---------- ID verification and notifications ---------- */
+async function submitVerification(){
+  const file = $('#verify-file') && $('#verify-file').files[0];
+  if (!file){ toast('Choose a photo of your ID first'); return; }
+  if (!file.type.startsWith('image/') || file.size > 5 * 1024 * 1024){ toast('Use a picture under 5 MB'); return; }
+  try {
+    const path = `verification/${meUid}/id.jpg`;
+    await storage.ref(path).put(file, {contentType: file.type});
+    await db.collection('verifications').doc(meUid).set({status: 'pending', path, created_at: serverTime()});
+    me.verifyStatus = 'pending';
+    render();
+    toast('Submitted for review');
+  } catch (e) { toast(friendly(e)); }
+}
+
+/* ---------- Top bar greeting ---------- */
+function topTitle(){
+  const h = new Date().getHours();
+  const greeting = h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
+  const date = new Date().toLocaleDateString(undefined, {weekday: 'long', day: 'numeric', month: 'long'});
+  const status = !profileComplete()
+    ? 'Complete your profile to unlock matches'
+    : (hasLocation() ? 'Your matches are ready' : 'Allow location to see your matches');
+  return `${greeting}, <b>${esc(first(me))}</b><small>${esc(date)} · ${esc(status)}</small>`;
 }
 
 /* ---------- Desktop panel: inbox and important items ---------- */
@@ -1854,6 +1965,14 @@ function renderRail(){
       <h3>Notifications</h3>
       ${notes.map(n => `<div class="rail-note"><b style="font-size:13.5px">${esc(n.title || '')}</b><p class="hint" style="margin:3px 0 0">${esc((n.message || '').slice(0, 120))}</p></div>`).join('') || '<p class="hint" style="margin:0">No notifications.</p>'}
       <button class="btn quiet" data-goto="messages" style="margin-top:6px">See all</button>
+    </div>
+    <div class="rail-card">
+      <h3>Safety</h3>
+      <div class="rail-note"><p class="hint" style="margin:0">Meet in a public place for your first few meetings.</p></div>
+      <div class="rail-note"><p class="hint" style="margin:0">Never send money or share bank or mobile money details.</p></div>
+      <div class="rail-note"><p class="hint" style="margin:0">Tell a friend where you are going and when you will be back.</p></div>
+      <div class="rail-note"><p class="hint" style="margin:0">Report anyone who asks for money, nude photos or personal details.</p></div>
+      <div class="rail-note"><p class="hint" style="margin:0"><b style="color:var(--text)">Emergency:</b> call 112, or 191 for the police.</p></div>
     </div>`;
   renderRailList();
 }
@@ -1983,6 +2102,7 @@ document.addEventListener('click', e => {
     render();
   }
   else if (act === 'allow-location') requestLocation();
+  else if (act === 'submit-verify') submitVerification();
   else if (act === 'save') saveMe();
 });
 
@@ -2036,6 +2156,7 @@ function showProfile(uid){
   }
   if (st === 'sent') buttons.push({label:'Cancel request', fn:() => cancelRequest(uid)});
   if (st === 'connected') buttons.push({label:'Send message', cls:'primary', fn:() => openChat(uid)});
+  if (st === 'connected') buttons.push({label:'Remove connection', cls:'danger', fn:() => removeConnection(uid)});
   buttons.push({label:'Report', fn:() => openReport(uid)});
   buttons.push({label:'Block', cls:'danger', fn:() => confirmBlock(uid)});
   buttons.push({label:'Close', fn:() => {}});
@@ -2052,6 +2173,7 @@ document.addEventListener('input', e => {
   if (el.id === 'gq'){ gq = el.value; render(); return; }
   if (el.id === 'admin-search'){ adminQuery = el.value; renderAdminTable(); return; }
   if (el.id === 'rail-search'){ railQuery = el.value; renderRailList(); return; }
+  if (el.id === 'blocks-search'){ blockQuery = el.value; renderBlocksTable(); return; }
   if (el.dataset.trait){
     me.traits[el.dataset.trait] = +el.value;
     el.previousElementSibling.lastElementChild.textContent = el.value;
@@ -2070,6 +2192,7 @@ document.addEventListener('input', e => {
 });
 document.addEventListener('change', e => {
   if (e.target.dataset.f === 'gender'){ filters.gender = e.target.value; render(); }
+  if (e.target.dataset.f === 'interest'){ filters.interest = e.target.value; render(); }
 });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal(); });
 document.addEventListener('click', e => {
