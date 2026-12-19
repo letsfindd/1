@@ -262,6 +262,10 @@ nav.tabs button{min-width:58px;font-size:11px;padding:6px 4px}
 .notice-card p{margin:4px 0;color:var(--text-mid);font-size:14px}
 .notice-card small{color:var(--text-muted);font-size:12px}
 .stack{display:flex;flex-direction:column;gap:8px}
+.search-box{position:relative;margin-bottom:18px}
+.search-box input{width:100%;padding:15px 18px 15px 48px;font-size:15px;border-radius:14px;border:1.5px solid var(--border);background:#fff;outline:none;box-shadow:0 1px 2px rgba(0,0,0,.04);transition:border-color .2s,box-shadow .2s}
+.search-box input:focus{border-color:var(--green);box-shadow:0 0 0 4px var(--green-pale)}
+.search-box svg{position:absolute;left:18px;top:50%;transform:translateY(-50%);width:20px;height:20px;fill:none;stroke:var(--text-muted);stroke-width:2;stroke-linecap:round;pointer-events:none}
 </style>
 </head>
 <body>
@@ -686,7 +690,6 @@ async function loadMe(){
   if (!accSnap.exists) throw new Error('Account record not found. Contact the administrator.');
   const profSnap = await db.collection('profiles').doc(meUid).get();
   me = toMe(profSnap.exists ? profSnap.data() : null, accSnap.data());
-  me.recoverySet = !!accSnap.data().recovery_set;
 }
 async function loadSuspended(){
   const snap = await db.collection('suspensions').where('suspended', '==', true).get();
@@ -887,13 +890,11 @@ async function authSubmit(){
         await cred.user.delete().catch(() => {});
         throw e;
       }
-      $('#auth-pass').value = '';
       toast('Account created. Complete your profile to unlock matches.');
     } else {
       const snap = await db.collection('usernames').doc(u).get();
       if (!snap.exists) throw new Error('Incorrect username or password.');
       await auth.signInWithEmailAndPassword(snap.data().email, pw);
-      $('#auth-pass').value = '';
     }
     await startMember();
   } catch (e) {
@@ -1214,11 +1215,9 @@ function renderMe(){
     <span class="label">Account</span>
     <div class="field"><span class="label">Username</span><div class="stat" style="color:var(--text)">@${esc(me.username)}</div></div>
     <div class="field"><span class="label">Phone</span><div class="stat" style="color:var(--text)">${me.phone ? maskPhone(me.phone) : 'No phone number on file'}</div></div>
-    <div class="field"><span class="label">Recovery code</span><div class="stat" style="color:var(--text)">${me.recoverySet ? 'Set. You can use it to reset your password.' : 'Not set. Set one so you can reset your password if you forget it.'}</div></div>
     <div class="actions" style="margin-bottom:14px">
       <button class="btn" data-act="chg-user">Change username</button>
       <button class="btn" data-act="chg-phone">${me.phone ? 'Change phone number' : 'Add phone number'}</button>
-      <button class="btn" data-act="rc-set">${me.recoverySet ? 'Change recovery code' : 'Set recovery code'}</button>
     </div>
     <p class="hint" style="margin-bottom:12px">Your username and phone number are private and never shown to other members.</p>
     <div class="actions" style="margin-top:10px">
@@ -1248,7 +1247,7 @@ function startPolling(){
     if (!meUid || $('#shell').hidden || !$('#modal').hidden) return;
     const a = document.activeElement;
     const typing = a && ['INPUT','TEXTAREA','SELECT'].includes(a.tagName);
-    refreshAll(!typing);
+    refreshAll(!typing && tab !== 'me');
   }, 15000);
 }
 function stopPolling(){ if (pollTimer) clearInterval(pollTimer); pollTimer = null; }
@@ -1278,24 +1277,6 @@ $('#offline-retry') && $('#offline-retry').addEventListener('click', async () =>
   if (online && meUid) refreshAll();
 });
 
-function openRecoveryModal(){
-  modal(me.recoverySet ? 'Change recovery code' : 'Set recovery code',
-    `<p>Choose a 6-digit code. You will need it to reset your password if you forget it. Keep it private.</p>
-     <div class="field" style="margin-top:12px"><label class="label" for="rc-code">6-digit code</label>
-       <input class="pw" id="rc-code" inputmode="numeric" maxlength="6" placeholder="123456" style="letter-spacing:4px;text-align:center"></div>`,
-    [{label:'Save code', cls:'primary', fn:saveRecoveryCode}, {label:'Cancel', fn:() => {}}]);
-}
-async function saveRecoveryCode(){
-  const code = $('#rc-code').value.trim();
-  if (!/^\d{6}$/.test(code)){ toast('Enter exactly 6 digits'); openRecoveryModal(); return; }
-  try {
-    await fns.httpsCallable('recovery')({action: 'set', code});
-    await db.collection('accounts').doc(meUid).update({recovery_set: true});
-    me.recoverySet = true;
-    render();
-    toast('Recovery code saved');
-  } catch (e) { toast(friendly(e)); }
-}
 function hideSplash(){
   const el = $('#splash');
   if (!el) return;
@@ -1378,7 +1359,6 @@ async function adminSignIn(){
       err.textContent = 'This account does not have admin access.';
       return;
     }
-    $('#admin-pass').value = '';
     await showAdminApp();
   } catch (e) { err.textContent = friendly(e); }
 }
@@ -1456,7 +1436,7 @@ function adminRender(){
   if (adminTab === 'users'){
     main.innerHTML = `<h1>Members</h1>
       <p class="lead">Every member's details. Search by name, username, phone, town or region. Admins can view and moderate, but cannot change usernames, phone numbers or passwords.</p>
-      <div class="field"><input type="search" id="admin-search" value="${esc(adminQuery)}" placeholder="Search by name, username, phone, town or region" aria-label="Search members" style="max-width:480px"></div>
+      <div class="search-box"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/></svg><input type="search" id="admin-search" value="${esc(adminQuery)}" placeholder="Search by name, username, phone, town or region" aria-label="Search members"></div>
       <div class="panel" style="padding:0;overflow:auto"><div id="admin-table"></div></div>`;
     renderAdminTable();
   } else if (adminTab === 'connections'){
@@ -1727,7 +1707,6 @@ function openDetails(id){
     ${row('Styles', styles || '—')}
     ${row('Personality', traits || '—')}
     ${row('Bio', esc(p.bio || '—'))}
-    ${row('Recovery code', acc.recovery_set ? 'Set by the member (stored as a hidden, hashed value)' : 'Not set')}
     ${row('Password', 'Not visible. Passwords are stored securely and cannot be displayed.')}
   </table>`, [{label:'Close', fn:() => {}}]);
 }
@@ -1887,7 +1866,6 @@ document.addEventListener('click', e => {
   else if (act === 'chg-phone') openPhoneModal(me.phone ? me.phone.slice(4) : '');
   else if (act === 'signout') signOutMember();
   else if (act === 'delete-account') confirmDeactivate();
-  else if (act === 'rc-set') openRecoveryModal();
   else if (act === 'int'){
     const v = a.dataset.v;
     const idx = me.interests.findIndex(x => sameWord(x, v));
