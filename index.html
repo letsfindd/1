@@ -355,12 +355,12 @@ nav.tabs button{min-width:58px;font-size:11px;padding:6px 4px}
 const CONFIG = {
   // Paste your Firebase web config here (Firebase Console > Project settings > Your apps).
   firebase: {
-    apiKey: 'YOUR-API-KEY',
-    authDomain: 'YOUR-PROJECT-ID.firebaseapp.com',
-    projectId: 'YOUR-PROJECT-ID',
-    storageBucket: 'YOUR-PROJECT-ID.appspot.com',
-    messagingSenderId: 'YOUR-SENDER-ID',
-    appId: 'YOUR-APP-ID'
+    apiKey: 'AIzaSyAu3pS7cde1Y7b6mm7QyC8mYEZlQtvPB8I',
+    authDomain: 'letsfind-76f85.firebaseapp.com',
+    projectId: 'letsfind-76f85',
+    storageBucket: 'letsfind-76f85.firebasestorage.app',
+    messagingSenderId: '366955917724',
+    appId: '1:366955917724:web:d67291dcf3fb9cedcb9859'
   }
 };
 // Show any hidden problem on the sign-in screen, so it can be read on a phone
@@ -374,6 +374,8 @@ if (typeof firebase === 'undefined') showFatal('the sign-in service did not load
 firebase.initializeApp(CONFIG.firebase);
 const auth = firebase.auth();
 const db = firebase.firestore();
+// Use a connection method that works through most networks, proxies and ad blockers
+db.settings({experimentalForceLongPolling: true});
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -528,7 +530,7 @@ function friendly(e){
   if (code === 'auth/network-request-failed') return 'Connection problem. Check your internet and try again.';
   if (code === 'auth/too-many-requests') return 'Too many attempts. Wait a few minutes and try again.';
   if (code === 'permission-denied') return 'Permission denied. The Firestore rules need to be published.';
-  if (code === 'unavailable') return 'Cannot reach the database. Check your internet connection.';
+  if (code === 'unavailable') return 'Cannot reach the database. Check your internet connection, disable any ad blocker for this site, and confirm the Firestore database exists.';
   return m || 'Something went wrong. Please try again.';
 }
 
