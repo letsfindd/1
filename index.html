@@ -933,10 +933,14 @@ async function authSubmit(){
       try {
         await db.runTransaction(async tx => {
           const uRef = db.collection('usernames').doc(u);
-          if ((await tx.get(uRef)).exists) throw new Error('That username is already taken.');
-          tx.set(uRef, {uid, email});
           const phRef = db.collection('phones').doc(ph);
-          if ((await tx.get(phRef)).exists) throw new Error('That phone number is already registered to another account.');
+          // All reads first
+          const uSnap = await tx.get(uRef);
+          const phSnap = await tx.get(phRef);
+          if (uSnap.exists) throw new Error('That username is already taken.');
+          if (phSnap.exists) throw new Error('That phone number is already registered to another account.');
+          // Then all writes
+          tx.set(uRef, {uid, email});
           tx.set(phRef, {uid});
           tx.set(db.collection('accounts').doc(uid), {username: u, phone: ph});
           tx.set(db.collection('profiles').doc(uid), {saved: false});
