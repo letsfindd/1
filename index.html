@@ -238,9 +238,27 @@ nav.tabs button{min-width:58px;font-size:11px;padding:6px 4px}
 .hero-points b{color:#fff;font-weight:600}
 .hero-note{font-size:13px;color:rgba(255,255,255,.6);margin:0;max-width:440px}
 @media(max-width:879px){.hero{text-align:center}.hero>p,.hero-note{margin-left:auto;margin-right:auto}.hero-points{justify-items:start;max-width:360px;margin-left:auto;margin-right:auto}}
+.splash{position:fixed;inset:0;background:var(--cream);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:24px;text-align:center;z-index:1000;transition:opacity .45s ease}
+.splash.hide{opacity:0;pointer-events:none}
+.splash[hidden]{display:none!important}
+.splash .wordmark{font-size:30px;color:var(--green)}
+.splash .flag{height:24px}
+.splash .flag i{width:11px}
+.spinner{width:46px;height:46px;border:4px solid var(--green-pale);border-top-color:var(--green);border-radius:50%;animation:spin .9s linear infinite;margin-top:6px}
+@keyframes spin{to{transform:rotate(360deg)}}
+.splash-text{color:var(--ink);font-family:var(--font-display);font-size:1.3rem;font-weight:700}
+.splash-sub{color:var(--text-muted);font-size:14px;max-width:320px;min-height:20px}
 </style>
 </head>
 <body>
+<!-- Loading screen: shown until the app has checked the session and loaded the first screen -->
+<div class="splash" id="splash" role="status" aria-live="polite">
+  <div class="logo"><span class="flag"><i class="r"></i><i class="g"></i><i class="b"></i></span><div class="wordmark">letsfind</div></div>
+  <div class="spinner" aria-hidden="true"></div>
+  <div class="splash-text" id="splash-text">Opening letsfind</div>
+  <div class="splash-sub" id="splash-sub">Getting things ready. This only takes a moment.</div>
+</div>
+
 
 <!-- Member sign in and create account -->
 <section class="login" id="login" hidden>
@@ -285,14 +303,35 @@ nav.tabs button{min-width:58px;font-size:11px;padding:6px 4px}
     <h1>Admin sign in</h1>
     <p class="lead">Administrators only.</p>
     <form id="admin-form" novalidate>
-      <label for="admin-user">Username</label>
-      <div class="prefix"><span>@</span><input id="admin-user" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="20"></div>
+      <label for="admin-email">Email</label>
+      <input class="pw" id="admin-email" type="email" autocomplete="email" autocapitalize="none" spellcheck="false" maxlength="120" placeholder="admin@example.com">
       <label for="admin-pass" style="margin-top:14px">Password</label>
       <input class="pw" id="admin-pass" type="password" autocomplete="current-password" maxlength="72">
       <div class="err" id="admin-err" role="alert"></div>
       <button class="btn primary" type="submit" style="width:100%">Sign in as admin</button>
     </form>
     <p class="fine"><a href="#" id="admin-back">Back to member sign in</a></p>
+  </div>
+</section>
+
+<!-- One-time admin setup (only while config/admin_setup is open) -->
+<section class="login" id="admin-setup" hidden>
+  <div class="login-card">
+    <div class="logo"><span class="flag"><i class="r"></i><i class="g"></i><i class="b"></i></span><div class="wordmark">letsfind admin</div></div>
+    <h1>Create admin account</h1>
+    <p class="lead">One-time setup. Once the admin account is created, this screen closes and only sign-in is shown.</p>
+    <form id="admin-setup-form" novalidate>
+      <label for="setup-email">Admin email</label>
+      <input class="pw" id="setup-email" type="email" autocomplete="email" autocapitalize="none" spellcheck="false" maxlength="120" placeholder="admin@example.com">
+      <label for="setup-user" style="margin-top:14px">Admin username</label>
+      <div class="prefix"><span>@</span><input id="setup-user" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="20"></div>
+      <label for="setup-pass" style="margin-top:14px">Password</label>
+      <input class="pw" id="setup-pass" type="password" autocomplete="new-password" maxlength="72" placeholder="At least 8 characters">
+      <label for="setup-pass2" style="margin-top:14px">Confirm password</label>
+      <input class="pw" id="setup-pass2" type="password" autocomplete="new-password" maxlength="72">
+      <div class="err" id="setup-err" role="alert"></div>
+      <button class="btn primary" type="submit" style="width:100%">Create admin account</button>
+    </form>
   </div>
 </section>
 
@@ -1128,36 +1167,82 @@ function startPolling(){
   }, 15000);
 }
 function stopPolling(){ if (pollTimer) clearInterval(pollTimer); pollTimer = null; }
+function hideSplash(){
+  const el = $('#splash');
+  if (!el) return;
+  el.classList.add('hide');
+  setTimeout(() => { el.hidden = true; }, 480);
+}
+function showOnly(id){
+  ['shell', 'login', 'admin-login', 'admin-setup', 'admin-app'].forEach(x => { $('#' + x).hidden = (x !== id); });
+}
 function showLogin(message){
-  $('#shell').hidden = true; $('#admin-app').hidden = true; $('#admin-login').hidden = true;
-  $('#login').hidden = false;
+  showOnly('login');
   $('#auth-user').value = ''; $('#auth-pass').value = ''; $('#auth-phone').value = '';
   setAuthMode('signin');
   $('#auth-err').textContent = message || '';
   setTimeout(() => $('#auth-user').focus(), 0);
 }
 function showApp(){
-  $('#login').hidden = true; $('#admin-login').hidden = true; $('#admin-app').hidden = true;
-  $('#shell').hidden = false;
+  showOnly('shell');
   render();
 }
 
 /* ---------- Admin ---------- */
 function showAdminLogin(message){
-  $('#shell').hidden = true; $('#login').hidden = true; $('#admin-app').hidden = true;
-  $('#admin-login').hidden = false;
+  showOnly('admin-login');
   $('#admin-err').textContent = message || '';
-  $('#admin-user').value = ''; $('#admin-pass').value = '';
-  setTimeout(() => $('#admin-user').focus(), 0);
+  $('#admin-email').value = ''; $('#admin-pass').value = '';
+  setTimeout(() => $('#admin-email').focus(), 0);
+}
+function showAdminSetup(){
+  showOnly('admin-setup');
+  $('#setup-err').textContent = '';
+  $('#setup-email').value = ''; $('#setup-user').value = ''; $('#setup-pass').value = ''; $('#setup-pass2').value = '';
+  setTimeout(() => $('#setup-user').focus(), 0);
+}
+async function adminSetupOpen(){
+  const s = await db.collection('config').doc('admin_setup').get();
+  return s.exists && s.data().open === true;
+}
+async function adminSetup(){
+  const email = $('#setup-email').value.trim().toLowerCase();
+  const u = normUser($('#setup-user').value), pw = $('#setup-pass').value, pw2 = $('#setup-pass2').value;
+  const err = $('#setup-err'); err.textContent = '';
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){ err.textContent = 'Enter a valid email address.'; return; }
+  if (!USERNAME_RE.test(u)){ err.textContent = 'Use 3 to 20 letters, numbers, dots or underscores.'; return; }
+  if (pw.length < 8){ err.textContent = 'Password must be at least 8 characters.'; return; }
+  if (pw !== pw2){ err.textContent = 'The passwords do not match.'; return; }
+  try {
+    if (!(await adminSetupOpen())){ err.textContent = 'Admin setup is already complete. Sign in instead.'; return; }
+    if (await usernameTaken(u)){ err.textContent = 'That username is already taken.'; return; }
+    const cred = await auth.createUserWithEmailAndPassword(email, pw);
+    const uid = cred.user.uid;
+    try {
+      const batch = db.batch();
+      batch.set(db.collection('usernames').doc(u), {uid, email});
+      batch.set(db.collection('accounts').doc(uid), {username: u, phone: null});
+      batch.set(db.collection('profiles').doc(uid), {saved: false});
+      batch.set(db.collection('admins').doc(uid), {});
+      batch.update(db.collection('config').doc('admin_setup'), {open: false});
+      await batch.commit();
+    } catch (e) {
+      await cred.user.delete().catch(() => {});
+      throw e;
+    }
+    meUid = uid;
+    $('#setup-pass').value = ''; $('#setup-pass2').value = '';
+    toast('Admin account created.');
+    await showAdminApp();
+  } catch (e) { err.textContent = friendly(e); }
 }
 async function adminSignIn(){
-  const u = normUser($('#admin-user').value), pw = $('#admin-pass').value;
+  const email = $('#admin-email').value.trim().toLowerCase();
+  const pw = $('#admin-pass').value;
   const err = $('#admin-err'); err.textContent = '';
-  if (!u || !pw){ err.textContent = 'Enter your username and password.'; return; }
+  if (!email || !pw){ err.textContent = 'Enter your email and password.'; return; }
   try {
-    const snap = await db.collection('usernames').doc(u).get();
-    if (!snap.exists) throw new Error('Incorrect username or password.');
-    const cred = await auth.signInWithEmailAndPassword(snap.data().email, pw);
+    const cred = await auth.signInWithEmailAndPassword(email, pw);
     meUid = cred.user.uid;
     if (!(await isAdmin())){
       await auth.signOut(); meUid = null;
@@ -1169,18 +1254,20 @@ async function adminSignIn(){
   } catch (e) { err.textContent = friendly(e); }
 }
 async function showAdminApp(){
-  $('#admin-login').hidden = true; $('#login').hidden = true; $('#shell').hidden = true;
-  $('#admin-app').hidden = false;
+  showOnly('admin-app');
   await adminLoad();
   adminRender();
 }
 async function adminLoad(){
-  const [profiles, susp, conns, ms] = await Promise.all([
+  const [profiles, accounts, susp, conns, ms] = await Promise.all([
     db.collection('profiles').get(),
+    db.collection('accounts').get(),
     db.collection('suspensions').where('suspended', '==', true).get(),
     db.collection('connections').get(),
     db.collection('messages').orderBy('created_at', 'desc').limit(300).get()
   ]);
+  A.accounts = {};
+  accounts.docs.forEach(d => { A.accounts[d.id] = d.data(); });
   A.profiles = profiles.docs.map(d => {
     const p = d.data();
     return {id: d.id, name: p.name, age: p.age, city: p.city, bio: p.bio, interests: p.interests || []};
@@ -1248,7 +1335,12 @@ async function adminAction(act, id){
   try {
     if (act === 'edit'){
       const o = A.profiles.find(x => x.id === id);
-      modal('Edit profile', `
+      const acc = A.accounts[id] || {};
+      modal('Edit member', `
+        <div class="row">
+          <div class="field"><label class="label" for="ad-username">Username</label><input type="text" id="ad-username" value="${esc(acc.username || '')}"></div>
+          <div class="field"><label class="label" for="ad-phone">Phone (Ghana)</label><input type="text" id="ad-phone" value="${esc(acc.phone || '')}"></div>
+        </div>
         <div class="field"><label class="label" for="ad-name">Name</label><input type="text" id="ad-name" value="${esc(o.name || '')}"></div>
         <div class="row"><div class="field"><label class="label" for="ad-age">Age</label><input type="number" id="ad-age" min="18" max="99" value="${o.age || 25}"></div>
         <div class="field"><label class="label" for="ad-city">City</label><input type="text" id="ad-city" value="${esc(o.city || '')}"></div></div>
@@ -1270,7 +1362,28 @@ async function adminAction(act, id){
   adminRender();
 }
 async function adminSaveProfile(id){
+  const acc = A.accounts[id] || {};
   try {
+    const newU = normUser($('#ad-username').value);
+    const phoneRaw = $('#ad-phone').value.trim();
+    const newPh = phoneRaw ? normPhone(phoneRaw) : null;
+    if (phoneRaw && !newPh) throw new Error('Enter a valid Ghana number, for example 024 123 4567.');
+    if (newU !== acc.username){
+      if (!USERNAME_RE.test(newU)) throw new Error('Use 3 to 20 letters, numbers, dots or underscores.');
+      const oldSnap = await db.collection('usernames').doc(acc.username).get();
+      const email = oldSnap.exists ? oldSnap.data().email : null;
+      if (!email) throw new Error('Could not find this member\'s sign-in details.');
+      await db.runTransaction(async tx => {
+        const newRef = db.collection('usernames').doc(newU);
+        if ((await tx.get(newRef)).exists) throw new Error('That username is already taken.');
+        tx.set(newRef, {uid: id, email});
+        tx.delete(db.collection('usernames').doc(acc.username));
+        tx.update(db.collection('accounts').doc(id), {username: newU});
+      });
+    }
+    if (newPh && newPh !== acc.phone){
+      await db.collection('accounts').doc(id).update({phone: newPh});
+    }
     await db.collection('profiles').doc(id).update({
       name: $('#ad-name').value.trim() || 'Member',
       age: Math.min(99, Math.max(18, +$('#ad-age').value || 18)),
@@ -1278,7 +1391,7 @@ async function adminSaveProfile(id){
       bio: $('#ad-bio').value.trim(),
       interests: $('#ad-int').value.split(',').map(x => x.trim()).filter(Boolean).slice(0, 20)
     });
-    toast('Profile updated');
+    toast('Member updated');
   } catch (e) { toast(friendly(e)); }
   await adminLoad();
   adminRender();
@@ -1299,6 +1412,7 @@ async function route(){
       meUid = user.uid;
       if (await isAdmin()) return showAdminApp();
     }
+    if (await adminSetupOpen()) return showAdminSetup();
     return showAdminLogin();
   }
   return startMember();
@@ -1308,6 +1422,7 @@ async function route(){
 document.addEventListener('submit', e => {
   if (e.target.id === 'auth-form'){ e.preventDefault(); authSubmit(); return; }
   if (e.target.id === 'admin-form'){ e.preventDefault(); adminSignIn(); return; }
+  if (e.target.id === 'admin-setup-form'){ e.preventDefault(); adminSetup(); return; }
   if (e.target.id === 'int-form'){ e.preventDefault(); addInterest($('#int-in').value); return; }
   if (e.target.id === 'composer'){ e.preventDefault(); sendMessage(openThread, $('#msg-in').value); }
 });
@@ -1456,7 +1571,16 @@ document.addEventListener('click', e => {
 window.addEventListener('hashchange', route);
 
 /* ---------- Start ---------- */
-route();
+const slowTimer = setTimeout(() => {
+  $('#splash-sub').textContent = 'This is taking longer than usual. Check your internet connection.';
+}, 8000);
+route()
+  .then(() => { clearTimeout(slowTimer); hideSplash(); })
+  .catch(e => {
+    clearTimeout(slowTimer);
+    $('#splash-text').textContent = 'Could not open letsfind';
+    $('#splash-sub').textContent = ((e && e.message) || 'Something went wrong.') + ' Reload the page to try again.';
+  });
 </script>
 </body>
 </html>
