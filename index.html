@@ -484,6 +484,9 @@ const SUB_OPTIONS = {
   Football: ['Premier League','La Liga','Champions League','Ghana Premier League','Playing for fun','Fantasy league']
 };
 
+const GH_REGIONS = ['Greater Accra','Ashanti','Western','Western North','Central','Eastern','Volta','Oti','Northern','Savannah','North East','Upper East','Upper West','Bono','Bono East','Ahafo'];
+function locationLabel(p){ return [p.city, p.region].filter(Boolean).join(', ') || 'Location not set'; }
+
 /* ---------- State ---------- */
 let me = null;              // my profile (plain object)
 let meUid = null;           // my auth user id
@@ -496,6 +499,7 @@ let suspendedIds = new Set();
 let filters = {scope:'all', gender:'all', ageMin:18, ageMax:45, maxKm:500, name:''};
 let tab = 'discover', gq = '', openThread = null;
 let modalFns = [], picker = null, authMode = 'signin', pollTimer = null;
+let adminQuery = '';
 let adminTab = 'users';
 let A = {profiles:[], susp:new Set(), conns:[], msgs:[]};
 
@@ -606,7 +610,7 @@ function modal(title, html, buttons){
 function closeModal(){ $('#modal').hidden = true; }
 function setBadge(sel, n){ const el = $(sel); el.hidden = !n; el.textContent = n; }
 function updateBadges(){
-  setBadge('#n-matches', profileComplete() ? PEOPLE.filter(p => filterPass(p) && !rel[p.id] && score(p) >= 50).length : 0);
+  setBadge('#n-matches', profileComplete() && hasLocation() ? PEOPLE.filter(p => filterPass(p) && !rel[p.id] && score(p) >= 50).length : 0);
   setBadge('#n-requests', Object.values(rel).filter(v => v === 'received').length);
   setBadge('#n-messages', Object.keys(unread).filter(id => rel[id] === 'connected').length);
 }
@@ -628,6 +632,7 @@ function profileChecks(){
   return [
     {label:'Choose a display name', done: !!me.name && me.name !== 'New member' && me.name.trim().length >= 2},
     {label:'Write a bio of at least 30 characters', done: (me.bio || '').trim().length >= 30},
+    {label:'Choose your region and town or city', done: !!me.region && !!(me.city || '').trim()},
     {label:'Select at least 3 interests', done: me.interests.length >= 3},
     {label:'Choose styles for your music, movies or other categories', done: me.interests.every(c => !subKey(c) || getSubs(me.subs, c).length > 0)},
     {label:'Save your profile details', done: !!me.saved},
@@ -654,20 +659,20 @@ const tsOf = r => (r.created_at && r.created_at.toDate) ? r.created_at.toDate().
 const serverTime = () => firebase.firestore.FieldValue.serverTimestamp();
 
 function toMe(prof, acc){
-  const base = {uid: meUid, username: acc.username, phone: acc.phone || '', name:'New member', age:25, gender:'woman', lookingFor:'man', city:'', bio:'', interests:[], subs:{}, traits:{...DEFAULT_TRAITS}, saved:false, lat:null, lng:null};
+  const base = {uid: meUid, username: acc.username, phone: acc.phone || '', name:'New member', age:25, gender:'woman', lookingFor:'man', city:'', bio:'', interests:[], subs:{}, traits:{...DEFAULT_TRAITS}, saved:false, lat:null, lng:null, region:''};
   if (!prof) return base;
   return Object.assign(base, {
     name: prof.name || 'New member', age: prof.age || 25, gender: prof.gender || 'woman',
     lookingFor: prof.looking_for || 'man', city: prof.city || '', bio: prof.bio || '',
     interests: prof.interests || [], subs: prof.subs || {}, traits: prof.traits || {...DEFAULT_TRAITS},
-    saved: !!prof.saved, lat: prof.lat, lng: prof.lng
+    saved: !!prof.saved, lat: prof.lat, lng: prof.lng, region: prof.region || ''
   });
 }
 function toPerson(r){
   const km = (me.lat != null && r.lat != null) ? Math.round(haversine(me.lat, me.lng, r.lat, r.lng)) : null;
   return {
     id: r.user_id, name: r.name || 'Member', age: r.age || 25, gender: r.gender || 'woman',
-    lookingFor: r.looking_for || 'man', city: r.city || '', bio: r.bio || '',
+    lookingFor: r.looking_for || 'man', city: r.city || '', region: r.region || '', bio: r.bio || '',
     interests: r.interests || [], subs: r.subs || {}, traits: r.traits || {...DEFAULT_TRAITS}, km
   };
 }
@@ -872,6 +877,9 @@ async function authSubmit(){
           const uRef = db.collection('usernames').doc(u);
           if ((await tx.get(uRef)).exists) throw new Error('That username is already taken.');
           tx.set(uRef, {uid, email});
+          const phRef = db.collection('phones').doc(ph);
+          if ((await tx.get(phRef)).exists) throw new Error('That phone number is already registered to another account.');
+          tx.set(phRef, {uid});
           tx.set(db.collection('accounts').doc(uid), {username: u, phone: ph});
           tx.set(db.collection('profiles').doc(uid), {saved: false});
         });
@@ -939,8 +947,17 @@ function savePhoneFromModal(){
   const v = $('#ph-new').value;
   const ph = normPhone(v);
   if (!ph){ toast('Enter a valid Ghana number'); openPhoneModal(v); return; }
+  if (ph === me.phone){ toast('That is already your number'); return; }
   run(async () => {
-    await db.collection('accounts').doc(meUid).update({phone: ph});
+    const newRef = db.collection('phones').doc(ph);
+    const oldRef = me.phone ? db.collection('phones').doc(me.phone) : null;
+    await db.runTransaction(async tx => {
+      const snap = await tx.get(newRef);
+      if (snap.exists && snap.data().uid !== meUid) throw new Error('That phone number is already registered to another account.');
+      if (!snap.exists) tx.set(newRef, {uid: meUid});
+      if (oldRef) tx.delete(oldRef);
+      tx.update(db.collection('accounts').doc(meUid), {phone: ph});
+    });
     me.phone = ph;
   }, 'Phone number saved');
 }
@@ -1007,7 +1024,7 @@ function card(p){
       <div class="avatar" style="background:${tone(p.id)};color:${toneInk(p.id)}">${initials(p.name)}</div>
       <div class="who">
         <button class="name" data-act="profile" data-id="${p.id}">${esc(p.name)}, ${p.age}</button>${matchBadge(p)}
-        <small>${esc(p.city)}${p.city ? ' · ' : ''}${distLabel(p.km)}</small>
+        <small>${esc(locationLabel(p))} · ${distLabel(p.km)}</small>
       </div>
     </div>
     <p class="bio">${esc(p.bio)}</p>
@@ -1101,7 +1118,7 @@ function renderConnections(){
       <div class="head">
         <div class="avatar" style="background:${tone(p.id)};color:${toneInk(p.id)}">${initials(p.name)}</div>
         <div class="who"><button class="name" data-act="profile" data-id="${p.id}">${esc(p.name)}, ${p.age}</button>${matchBadge(p)}
-        <small>${esc(p.city)}${p.city ? ' · ' : ''}${distLabel(p.km)}</small></div>
+        <small>${esc(locationLabel(p))} · ${distLabel(p.km)}</small></div>
       </div>
       <div class="actions">
         <button class="btn primary" data-act="msg" data-id="${p.id}">Message</button>
@@ -1166,7 +1183,11 @@ function renderMe(){
       <div class="field"><label class="label" for="m-look">Looking for</label>
         <select id="m-look">${['man','woman','nonbinary','everyone'].map(g => `<option value="${g}" ${me.lookingFor===g?'selected':''}>${({man:'Men',woman:'Women',nonbinary:'Non-binary people',everyone:'Everyone'})[g]}</option>`).join('')}</select></div>
     </div>
-    <div class="field"><label class="label" for="m-city">City</label><input type="text" id="m-city" value="${esc(me.city)}" placeholder="e.g. Accra"></div>
+    <div class="row">
+      <div class="field"><label class="label" for="m-region">Region</label>
+        <select id="m-region"><option value="">Choose a region</option>${GH_REGIONS.map(r => `<option value="${r}" ${me.region===r?'selected':''}>${r}</option>`).join('')}</select></div>
+      <div class="field"><label class="label" for="m-city">Town / city</label><input type="text" id="m-city" value="${esc(me.city)}" placeholder="e.g. Madina"></div>
+    </div>
     <div class="field"><label class="label" for="m-bio">Bio (used to find common ground)</label><textarea id="m-bio" rows="3">${esc(me.bio)}</textarea></div>
     <div class="field"><span class="label">Interests</span>
       <div class="chips">${ALL_INTERESTS.map(i => `<button class="chip ${me.interests.some(x => sameWord(x, i)) ? 'on' : ''}" data-act="int" data-v="${i}">${i}</button>`).join('')}${customInterests().map(x => `<span class="chip on">${esc(x)}<button class="x" data-act="rm-int" data-v="${esc(x)}" aria-label="Remove ${esc(x)}">×</button></span>`).join('')}</div>
@@ -1212,8 +1233,9 @@ function render(){
   if (!me) return;
   const searching = gq.trim().length > 0;
   const views = {discover:renderDiscover, matches:renderMatches, requests:renderRequests, connections:renderConnections, messages:renderMessages, me:renderMe};
-  $('#app').innerHTML = searching ? renderSearch() : views[tab]();
-  if (!searching && tab === 'discover') updateDiscoverResults();
+  const needsLocation = !hasLocation() && (searching || tab === 'discover' || tab === 'matches');
+  $('#app').innerHTML = needsLocation ? renderLocationGate() : (searching ? renderSearch() : views[tab]());
+  if (!searching && tab === 'discover' && !needsLocation) updateDiscoverResults();
   const th = $('#thread'); if (th) th.scrollTop = th.scrollHeight;
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', !searching && b.dataset.tab === tab));
   $('#gclear').hidden = !searching;
@@ -1393,34 +1415,50 @@ function adminNameOf(uid){
   const p = A.profiles.find(x => x.id === uid);
   return p ? (p.name || 'Member') : 'Member';
 }
+function adminMatches(o, q){
+  if (!q) return true;
+  const acc = A.accounts[o.id] || {};
+  const t = q.toLowerCase().trim().replace(/^@/, '');
+  if (!t) return true;
+  const text = [o.name, acc.username, o.city, o.region].map(x => String(x || '').toLowerCase());
+  if (text.some(x => x.includes(t))) return true;
+  const digits = t.replace(/\D/g, '');
+  return digits.length >= 3 && String(acc.phone || '').replace(/\D/g, '').includes(digits);
+}
+function renderAdminTable(){
+  const el = $('#admin-table');
+  if (!el) return;
+  const list = A.profiles.filter(o => adminMatches(o, adminQuery));
+  el.innerHTML = `<table class="atable"><thead><tr><th>Name</th><th>Username</th><th>Phone</th><th>Town / region</th><th>Status</th><th></th></tr></thead><tbody>
+    ${list.map(o => {
+      const acc = A.accounts[o.id] || {};
+      return `<tr>
+        <td>${esc(o.name || 'New member')}</td>
+        <td>@${esc(acc.username || '')}</td>
+        <td>${esc(acc.phone || '')}</td>
+        <td>${esc([o.city, o.region].filter(Boolean).join(', '))}</td>
+        <td>${statusTag(o.id)}</td>
+        <td class="aact">
+          <button class="btn quiet" data-adm="details" data-id="${o.id}">Details</button>
+          <button class="btn quiet" data-adm="edit" data-id="${o.id}">Edit</button>
+          ${A.susp.has(o.id)
+            ? `<button class="btn quiet" data-adm="restore" data-id="${o.id}">Restore</button>`
+            : `<button class="btn quiet" data-adm="suspend" data-id="${o.id}">Suspend</button>`}
+          <button class="btn danger" data-adm="delete" data-id="${o.id}">Delete</button>
+          ${deactivatedOverWeek(o.id) ? `<button class="btn danger" data-adm="purge" data-id="${o.id}">Purge</button>` : ''}
+        </td></tr>`;
+    }).join('') || '<tr><td colspan="6" class="hint">No members match this search.</td></tr>'}
+    </tbody></table>`;
+}
 function adminRender(){
   document.querySelectorAll('#admin-tabs button').forEach(b => b.classList.toggle('on', b.dataset.atab === adminTab));
   const main = $('#admin-main');
   if (adminTab === 'users'){
     main.innerHTML = `<h1>Members</h1>
-      <p class="lead">Every member's details, including username and phone. Admins can view and moderate, but cannot change usernames, phone numbers or passwords.</p>
-      <div class="panel" style="padding:0;overflow:auto">
-        <table class="atable"><thead><tr><th>Name</th><th>Username</th><th>Phone</th><th>City</th><th>Status</th><th></th></tr></thead><tbody>
-        ${A.profiles.map(o => {
-          const acc = A.accounts[o.id] || {};
-          return `<tr>
-            <td>${esc(o.name || 'New member')}</td>
-            <td>@${esc(acc.username || '')}</td>
-            <td>${esc(acc.phone || '')}</td>
-            <td>${esc(o.city || '')}</td>
-            <td>${statusTag(o.id)}</td>
-            <td class="aact">
-              <button class="btn quiet" data-adm="details" data-id="${o.id}">Details</button>
-              <button class="btn quiet" data-adm="edit" data-id="${o.id}">Edit</button>
-              ${A.susp.has(o.id)
-                ? `<button class="btn quiet" data-adm="restore" data-id="${o.id}">Restore</button>`
-                : `<button class="btn quiet" data-adm="suspend" data-id="${o.id}">Suspend</button>`}
-              <button class="btn danger" data-adm="delete" data-id="${o.id}">Delete</button>
-              ${deactivatedOverWeek(o.id) ? `<button class="btn danger" data-adm="purge" data-id="${o.id}">Purge</button>` : ''}
-            </td></tr>`;
-        }).join('') || '<tr><td colspan="6" class="hint">No profiles yet.</td></tr>'}
-        </tbody></table>
-      </div>`;
+      <p class="lead">Every member's details. Search by name, username, phone, town or region. Admins can view and moderate, but cannot change usernames, phone numbers or passwords.</p>
+      <div class="field"><input type="search" id="admin-search" value="${esc(adminQuery)}" placeholder="Search by name, username, phone, town or region" aria-label="Search members" style="max-width:480px"></div>
+      <div class="panel" style="padding:0;overflow:auto"><div id="admin-table"></div></div>`;
+    renderAdminTable();
   } else if (adminTab === 'connections'){
     main.innerHTML = `<h1>Connections</h1>
       <p class="lead">All requests and connections. Deleting a row removes the connection or request.</p>
@@ -1682,7 +1720,8 @@ function openDetails(id){
     ${row('Age', esc(p.age || '—'))}
     ${row('Gender', esc(p.gender || '—'))}
     ${row('Looking for', esc(p.looking_for || '—'))}
-    ${row('City', esc(p.city || '—'))}
+    ${row('Town / city', esc(p.city || '—'))}
+    ${row('Region', esc(p.region || '—'))}
     ${row('Location', p.lat != null ? `${Number(p.lat).toFixed(4)}, ${Number(p.lng).toFixed(4)}` : 'Not shared')}
     ${row('Interests', esc((p.interests || []).join(', ') || '—'))}
     ${row('Styles', styles || '—')}
@@ -1709,6 +1748,7 @@ async function adminExtra(act, id){
     batch.delete(db.collection('accounts').doc(id));
     batch.delete(db.collection('profiles').doc(id));
     batch.delete(db.collection('suspensions').doc(id));
+    if (acc.phone) batch.delete(db.collection('phones').doc(acc.phone));
     await batch.commit();
     toast('Account permanently deleted'); return true;
   }
@@ -1736,6 +1776,47 @@ function statusTag(id){
 function deactivatedOverWeek(id){
   const acc = A.accounts[id] || {};
   return !!(acc.deactivated_at && acc.deactivated_at.toDate && (Date.now() - acc.deactivated_at.toDate().getTime()) > 7 * DAY);
+}
+
+/* ---------- Location access (required for matches and people search) ---------- */
+let locationError = '';
+function hasLocation(){ return !!me && me.lat != null && me.lng != null; }
+function renderLocationGate(){
+  return `<h1>Allow location</h1>
+    <p class="lead">letsfind finds people near you, so we need your location before you can find matches or search for people.</p>
+    <div class="panel">
+      <span class="label">Location access required</span>
+      <p class="hint" style="margin:6px 0 14px">Your exact location is never shown to other members. They see your town, your region and the distance between you.</p>
+      ${locationError ? `<div class="notice" style="background:var(--red-pale);border-color:#e6c9c5;color:var(--red)">${esc(locationError)}</div>` : ''}
+      <button class="btn primary" data-act="allow-location" type="button" style="width:100%">Allow location</button>
+    </div>`;
+}
+function requestLocation(){
+  locationError = '';
+  if (!navigator.geolocation){
+    locationError = 'This browser cannot access your location. Try a different browser.';
+    render();
+    return;
+  }
+  toast('Waiting for location permission…');
+  navigator.geolocation.getCurrentPosition(async pos => {
+    try {
+      const lat = pos.coords.latitude, lng = pos.coords.longitude;
+      await db.collection('profiles').doc(meUid).set({lat, lng, location_updated: serverTime()}, {merge: true});
+      me.lat = lat; me.lng = lng;
+      locationError = '';
+      await refreshAll(false);
+      render();
+      toast('Location saved');
+    } catch (e) { locationError = friendly(e); render(); }
+  }, err => {
+    locationError = err.code === 1
+      ? 'Location is blocked. Turn on location for this site in your browser or phone settings, then tap Allow location again.'
+      : err.code === 3
+        ? 'Finding your location took too long. Tap Allow location to try again.'
+        : 'We could not find your location. Turn on GPS or Wi-Fi location and try again.';
+    render();
+  }, {enableHighAccuracy: true, timeout: 15000, maximumAge: 0});
 }
 
 /* ---------- Routing ---------- */
@@ -1818,6 +1899,7 @@ document.addEventListener('click', e => {
     me.interests = me.interests.filter(x => !sameWord(x, a.dataset.v));
     render();
   }
+  else if (act === 'allow-location') requestLocation();
   else if (act === 'save') saveMe();
 });
 
@@ -1828,6 +1910,7 @@ async function saveMe(){
     gender: $('#m-gender').value,
     looking_for: $('#m-look').value,
     city: $('#m-city').value.trim(),
+    region: $('#m-region').value,
     bio: $('#m-bio').value.trim(),
     interests: me.interests,
     subs: me.subs,
@@ -1841,7 +1924,7 @@ async function saveMe(){
   try {
     await saveProfile(fields);
     me.name = fields.name; me.age = fields.age; me.gender = fields.gender; me.lookingFor = fields.looking_for;
-    me.city = fields.city; me.bio = fields.bio; me.saved = true;
+    me.city = fields.city; me.region = fields.region; me.bio = fields.bio; me.saved = true;
     if (fields.lat != null){ me.lat = fields.lat; me.lng = fields.lng; }
     toast(profileComplete() ? 'Profile saved. Matches are unlocked.' : 'Profile saved. Finish the remaining steps to unlock matches.');
   } catch (e) { toast(friendly(e)); }
@@ -1856,7 +1939,7 @@ function showProfile(uid){
       <div class="trait-head"><span>${TRAITS[k]}</span><span>${p.traits[k]}</span></div>
       <div class="meter"><i style="width:${p.traits[k]}%"></i></div></div>`).join('');
   const html = `${profileComplete() ? `<div class="pmatch-big"><b>${score(p)}%</b> match with you</div>` : ''}
-    <p>${esc(p.city)}${p.city ? ' · ' : ''}${p.age} · ${distLabel(p.km)}</p>
+    <p>${esc(locationLabel(p))} · ${p.age} · ${distLabel(p.km)}</p>
     <p>${esc(p.bio)}</p>
     <div class="tags" style="margin-bottom:12px">${p.interests.map(i => `<span class="tag ${sh.includes(i)?'shared':''}">${esc(i)}</span>`).join('')}</div>
     ${p.interests.filter(c => getSubs(p.subs, c).length).map(c => `<p class="stat" style="margin:0 0 3px"><b style="color:var(--text)">${esc(c)}:</b> ${getSubs(p.subs, c).map(esc).join(', ')}</p>`).join('')}
@@ -1884,6 +1967,7 @@ function confirmBlock(uid){
 document.addEventListener('input', e => {
   const el = e.target;
   if (el.id === 'gq'){ gq = el.value; render(); return; }
+  if (el.id === 'admin-search'){ adminQuery = el.value; renderAdminTable(); return; }
   if (el.dataset.trait){
     me.traits[el.dataset.trait] = +el.value;
     el.previousElementSibling.lastElementChild.textContent = el.value;
