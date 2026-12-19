@@ -300,9 +300,10 @@ nav.tabs button{min-width:58px;font-size:11px;padding:6px 4px}
   .rail .search-box svg{left:14px;width:17px;height:17px}
   main{margin-right:360px}
 }
-.top-title{flex:1;min-width:0;padding-left:10px;color:rgba(255,255,255,.92);font-size:15px;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.top-title b{color:var(--gold);font-weight:600}
-.top-title small{display:block;color:rgba(255,255,255,.68);font-size:12.5px}
+.top-title{margin-left:auto;text-align:right;min-width:0;color:#fff;font-size:15px;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.top-title b{color:#fff;font-weight:700;font-size:17px}
+.top-title small{display:block;color:rgba(255,255,255,.75);font-size:12.5px;font-weight:400}
+.hello{display:none}
 @media (max-width:639px){.top-title small{display:none}}
 </style>
 </head>
@@ -1901,11 +1902,10 @@ async function submitVerification(){
 function topTitle(){
   const h = new Date().getHours();
   const greeting = h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
-  const date = new Date().toLocaleDateString(undefined, {weekday: 'long', day: 'numeric', month: 'long'});
   const status = !profileComplete()
     ? 'Complete your profile to unlock matches'
     : (hasLocation() ? 'Your matches are ready' : 'Allow location to see your matches');
-  return `${greeting}, <b>${esc(first(me))}</b><small>${esc(date)} · ${esc(status)}</small>`;
+  return `<b>Akwaaba! ${greeting}, ${esc(first(me))}</b><small>${esc(status)}</small>`;
 }
 
 /* ---------- Desktop panel: inbox and important items ---------- */
