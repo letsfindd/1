@@ -347,16 +347,33 @@ nav.tabs button{min-width:58px;font-size:11px;padding:6px 4px}
 </div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
 <script>
 /* ---------- Configuration ---------- */
-// Paste your Supabase Project URL and anon (public) key here.
-// Find them in Supabase: Project Settings > API.
 const CONFIG = {
-  url: 'https://hszhgqrjgzzkdbslzxke.supabase.co',
-  anonKey: 'sb_publishable_aA_5A8cnnWHhdMdgeuTSfw_NgPpzwd8'
+  // Paste your Firebase web config here (Firebase Console > Project settings > Your apps).
+  firebase: {
+    apiKey: 'YOUR-API-KEY',
+    authDomain: 'YOUR-PROJECT-ID.firebaseapp.com',
+    projectId: 'YOUR-PROJECT-ID',
+    storageBucket: 'YOUR-PROJECT-ID.appspot.com',
+    messagingSenderId: 'YOUR-SENDER-ID',
+    appId: 'YOUR-APP-ID'
+  }
 };
-const sb = supabase.createClient(CONFIG.url, CONFIG.anonKey);
+// Show any hidden problem on the sign-in screen, so it can be read on a phone
+function showFatal(msg){
+  const el = document.getElementById('auth-err');
+  if (el) el.textContent = 'Problem: ' + msg;
+}
+window.addEventListener('error', e => showFatal(e.message || 'script error'));
+window.addEventListener('unhandledrejection', e => showFatal((e.reason && e.reason.message) || String(e.reason)));
+if (typeof firebase === 'undefined') showFatal('the sign-in service did not load. Check your internet connection or disable ad blockers.');
+firebase.initializeApp(CONFIG.firebase);
+const auth = firebase.auth();
+const db = firebase.firestore();
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -503,14 +520,17 @@ function updateBadges(){
   setBadge('#n-messages', Object.keys(unread).filter(id => rel[id] === 'connected').length);
 }
 function friendly(e){
+  const code = (e && e.code) || '';
   const m = (e && e.message) || '';
-  if (/already registered|already been registered|duplicate key|unique/i.test(m)) return 'That username is already taken.';
-  if (/invalid login|invalid credentials/i.test(m)) return 'Incorrect username or password.';
-  if (/password/i.test(m) && /6|least|short|weak/i.test(m)) return 'Password must be at least 8 characters.';
-  if (/failed to fetch|network/i.test(m)) return 'Connection problem. Check your internet and try again.';
+  if (code === 'auth/email-already-in-use') return 'That username is already taken.';
+  if (['auth/invalid-credential', 'auth/invalid-login-credentials', 'auth/wrong-password', 'auth/user-not-found'].includes(code)) return 'Incorrect username or password.';
+  if (code === 'auth/weak-password') return 'Password must be at least 8 characters.';
+  if (code === 'auth/network-request-failed') return 'Connection problem. Check your internet and try again.';
+  if (code === 'auth/too-many-requests') return 'Too many attempts. Wait a few minutes and try again.';
+  if (code === 'permission-denied') return 'Permission denied. The Firestore rules need to be published.';
+  if (code === 'unavailable') return 'Cannot reach the database. Check your internet connection.';
   return m || 'Something went wrong. Please try again.';
 }
-function check(res){ if (res.error) throw res.error; return res.data; }
 
 /* ---------- Profile completion ---------- */
 function profileChecks(){
@@ -537,7 +557,11 @@ function lockedMatchesHtml(){
     <div class="actions"><button class="btn primary" data-act="goto-profile">Complete profile</button></div>`;
 }
 
-/* ---------- Loading data ---------- */
+/* ---------- Loading data (Firebase) ---------- */
+const pairOf = (a, b) => a < b ? `${a}_${b}` : `${b}_${a}`;
+const tsOf = r => (r.created_at && r.created_at.toDate) ? r.created_at.toDate().getTime() : Date.now();
+const serverTime = () => firebase.firestore.FieldValue.serverTimestamp();
+
 function toMe(prof, acc){
   const base = {uid: meUid, username: acc.username, phone: acc.phone || '', name:'New member', age:25, gender:'woman', lookingFor:'man', city:'', bio:'', interests:[], subs:{}, traits:{...DEFAULT_TRAITS}, saved:false, lat:null, lng:null};
   if (!prof) return base;
@@ -556,25 +580,36 @@ function toPerson(r){
     interests: r.interests || [], subs: r.subs || {}, traits: r.traits || {...DEFAULT_TRAITS}, km
   };
 }
+function currentUser(){
+  return new Promise(resolve => {
+    const unsub = auth.onAuthStateChanged(u => { unsub(); resolve(u); });
+  });
+}
 async function loadMe(){
-  const acc = check(await sb.from('accounts').select('username,phone').eq('user_id', meUid).single());
-  const prof = check(await sb.from('profiles').select('*').eq('user_id', meUid).maybeSingle());
-  me = toMe(prof, acc);
+  const accSnap = await db.collection('accounts').doc(meUid).get();
+  if (!accSnap.exists) throw new Error('Account record not found. Contact the administrator.');
+  const profSnap = await db.collection('profiles').doc(meUid).get();
+  me = toMe(profSnap.exists ? profSnap.data() : null, accSnap.data());
 }
 async function loadSuspended(){
-  const rows = check(await sb.from('suspensions').select('user_id').eq('suspended', true));
-  suspendedIds = new Set(rows.map(r => r.user_id));
+  const snap = await db.collection('suspensions').where('suspended', '==', true).get();
+  suspendedIds = new Set(snap.docs.map(d => d.id));
 }
 async function loadPeople(){
-  const rows = check(await sb.from('profiles').select('*').neq('user_id', meUid).eq('saved', true).limit(500));
-  PEOPLE = rows.filter(r => !suspendedIds.has(r.user_id)).map(toPerson);
+  const snap = await db.collection('profiles').where('saved', '==', true).get();
+  PEOPLE = snap.docs.filter(d => d.id !== meUid && !suspendedIds.has(d.id))
+    .map(d => toPerson({...d.data(), user_id: d.id}));
 }
 async function loadConnections(){
-  const rows = check(await sb.from('connections').select('*').or(`from_id.eq.${meUid},to_id.eq.${meUid}`).limit(1000));
+  const [a, b] = await Promise.all([
+    db.collection('connections').where('from_id', '==', meUid).get(),
+    db.collection('connections').where('to_id', '==', meUid).get()
+  ]);
   rowsByUid = {}; rel = {};
-  rows.forEach(r => {
+  [...a.docs, ...b.docs].forEach(d => {
+    const r = d.data();
     const other = r.from_id === meUid ? r.to_id : r.from_id;
-    rowsByUid[other] = {id: r.id, from: r.from_id, to: r.to_id, status: r.status, blockedBy: r.blocked_by};
+    rowsByUid[other] = {id: d.id, from: r.from_id, to: r.to_id, status: r.status, blockedBy: r.blocked_by || null};
     if (r.status === 'accepted') rel[other] = 'connected';
     else if (r.status === 'blocked') rel[other] = 'blocked';
     else if (r.status === 'declined') rel[other] = 'declined';
@@ -582,12 +617,18 @@ async function loadConnections(){
   });
 }
 async function loadMessages(){
-  const rows = check(await sb.from('messages').select('*').or(`sender_id.eq.${meUid},recipient_id.eq.${meUid}`).order('created_at', {ascending:true}).limit(1000));
+  const [a, b] = await Promise.all([
+    db.collection('messages').where('sender_id', '==', meUid).get(),
+    db.collection('messages').where('recipient_id', '==', meUid).get()
+  ]);
+  const seen = new Map();
+  [...a.docs, ...b.docs].forEach(d => seen.set(d.id, {id: d.id, ...d.data()}));
+  const list = [...seen.values()].sort((x, y) => tsOf(x) - tsOf(y));
   msgs = {}; unread = {};
-  rows.forEach(r => {
+  list.forEach(r => {
     const other = r.sender_id === meUid ? r.recipient_id : r.sender_id;
     const from = r.sender_id === meUid ? 'me' : 'them';
-    (msgs[other] = msgs[other] || []).push({id: r.id, from, text: r.text, at: r.created_at, read: r.is_read});
+    (msgs[other] = msgs[other] || []).push({id: r.id, from, text: r.text, at: tsOf(r), read: !!r.is_read});
     if (from === 'them' && !r.is_read) unread[other] = true;
   });
 }
@@ -609,43 +650,40 @@ async function run(fn, okMsg){
   await refreshAll();
 }
 function connect(uid){
-  return run(async () => {
-    const ex = rowsByUid[uid];
-    if (ex){
-      check(await sb.from('connections').update({from_id: meUid, to_id: uid, status:'pending', blocked_by:null}).eq('id', ex.id));
-      return;
-    }
-    check(await sb.from('connections').insert({from_id: meUid, to_id: uid, status:'pending'}));
-  }, `Request sent to ${first({name: nameOf(uid)})}`);
+  return run(() => db.collection('connections').doc(pairOf(meUid, uid)).set({
+    from_id: meUid, to_id: uid, status: 'pending', blocked_by: null, created_at: serverTime()
+  }), `Request sent to ${first({name: nameOf(uid)})}`);
 }
 function setStatus(uid, status, okMsg){
-  return run(async () => { check(await sb.from('connections').update({status}).eq('id', rowsByUid[uid].id)); }, okMsg);
+  return run(() => db.collection('connections').doc(pairOf(meUid, uid)).update({status}), okMsg);
 }
 function cancelRequest(uid){
-  return run(async () => { check(await sb.from('connections').delete().eq('id', rowsByUid[uid].id)); }, 'Request cancelled');
+  return run(() => db.collection('connections').doc(pairOf(meUid, uid)).delete(), 'Request cancelled');
 }
 function blockUser(uid){
-  return run(async () => {
-    const ex = rowsByUid[uid];
-    if (ex){ check(await sb.from('connections').update({status:'blocked', blocked_by: meUid}).eq('id', ex.id)); return; }
-    check(await sb.from('connections').insert({from_id: meUid, to_id: uid, status:'blocked', blocked_by: meUid}));
-  }, 'Blocked');
+  return run(() => db.collection('connections').doc(pairOf(meUid, uid)).set({
+    from_id: meUid, to_id: uid, status: 'blocked', blocked_by: meUid, created_at: serverTime()
+  }, {merge: true}), 'Blocked');
 }
 function unblockUser(uid){
-  return run(async () => { check(await sb.from('connections').delete().eq('id', rowsByUid[uid].id)); }, 'Unblocked');
+  return run(() => db.collection('connections').doc(pairOf(meUid, uid)).delete(), 'Unblocked');
 }
 function sendMessage(uid, text){
   text = (text || '').trim();
   if (!uid || !text || rel[uid] !== 'connected') return;
-  return run(async () => {
-    check(await sb.from('messages').insert({sender_id: meUid, recipient_id: uid, text: text.slice(0, 500), is_read: false}));
-  });
+  return run(() => db.collection('messages').add({
+    sender_id: meUid, recipient_id: uid, text: text.slice(0, 500), is_read: false, created_at: serverTime()
+  }));
 }
 async function markRead(uid){
   const todo = (msgs[uid] || []).filter(m => m.from === 'them' && !m.read);
   if (!todo.length) return;
   try {
-    check(await sb.from('messages').update({is_read: true}).eq('recipient_id', meUid).eq('sender_id', uid).eq('is_read', false));
+    const snap = await db.collection('messages')
+      .where('recipient_id', '==', meUid).where('sender_id', '==', uid).where('is_read', '==', false).get();
+    const batch = db.batch();
+    snap.docs.forEach(d => batch.update(d.ref, {is_read: true}));
+    await batch.commit();
     todo.forEach(m => { m.read = true; });
   } catch (e) {}
   delete unread[uid];
@@ -671,34 +709,26 @@ function getLocation(){
   });
 }
 async function saveProfile(fields){
-  check(await sb.from('profiles').upsert({user_id: meUid, ...fields, updated_at: new Date().toISOString()}, {onConflict:'user_id'}));
+  await db.collection('profiles').doc(meUid).set({...fields, updated_at: serverTime()}, {merge: true});
 }
 
 /* ---------- Sign up, sign in, sign out ---------- */
 async function isSuspended(){
-  const row = check(await sb.from('suspensions').select('suspended').eq('user_id', meUid).maybeSingle());
-  return !!(row && row.suspended);
+  const snap = await db.collection('suspensions').doc(meUid).get();
+  return snap.exists && !!snap.data().suspended;
 }
 async function isAdmin(){
-  const row = check(await sb.from('admins').select('user_id').eq('user_id', meUid).maybeSingle());
-  return !!row;
+  return (await db.collection('admins').doc(meUid).get()).exists;
 }
-async function emailFor(username){
-  const {data, error} = await sb.rpc('login_email_for', {p_username: username});
-  if (error) throw error;
-  return data;
-}
-async function usernameTaken(username){
-  const {data, error} = await sb.rpc('username_taken', {p_username: username});
-  if (error) throw error;
-  return !!data;
+async function usernameTaken(u){
+  return (await db.collection('usernames').doc(u).get()).exists;
 }
 async function startMember(){
-  const {data:{session}} = await sb.auth.getSession();
-  if (!session){ showLogin(); return; }
-  meUid = session.user.id;
+  const user = await currentUser();
+  if (!user){ showLogin(); return; }
+  meUid = user.uid;
   if (await isSuspended()){
-    await sb.auth.signOut();
+    await auth.signOut();
     meUid = null;
     showLogin('This account has been suspended. Contact the administrator.');
     return;
@@ -728,27 +758,34 @@ async function authSubmit(){
   err.textContent = '';
   if (!USERNAME_RE.test(u)){ err.textContent = 'Use 3 to 20 letters, numbers, dots or underscores.'; return; }
   if (!pw){ err.textContent = 'Enter your password.'; return; }
-  const btn = $('#auth-btn'); btn.disabled = true;
+  const btn = $('#auth-btn'); btn.disabled = true; btn.textContent = 'Please wait…';
   try {
     if (authMode === 'signup'){
       if (pw.length < 8){ err.textContent = 'Password must be at least 8 characters.'; return; }
       const ph = normPhone($('#auth-phone').value);
       if (!ph){ err.textContent = 'Enter a valid Ghana number, for example 024 123 4567.'; return; }
       if (await usernameTaken(u)){ err.textContent = 'That username is already taken.'; return; }
-      const loginEmail = `${crypto.randomUUID()}@letsfind.app`;
-      const {data, error} = await sb.auth.signUp({email: loginEmail, password: pw});
-      if (error) throw error;
-      if (!data.session) throw new Error('Account created, but sign-in needs email confirmation. Turn off "Confirm email" in Supabase Authentication settings.');
-      const uid = data.user.id;
-      check(await sb.from('accounts').insert({user_id: uid, username: u, login_email: loginEmail, phone: ph}));
-      check(await sb.from('profiles').insert({user_id: uid, saved: false}));
+      const email = `${crypto.randomUUID()}@letsfind.app`;
+      const cred = await auth.createUserWithEmailAndPassword(email, pw);
+      const uid = cred.user.uid;
+      try {
+        await db.runTransaction(async tx => {
+          const uRef = db.collection('usernames').doc(u);
+          if ((await tx.get(uRef)).exists) throw new Error('That username is already taken.');
+          tx.set(uRef, {uid, email});
+          tx.set(db.collection('accounts').doc(uid), {username: u, phone: ph});
+          tx.set(db.collection('profiles').doc(uid), {saved: false});
+        });
+      } catch (e) {
+        await cred.user.delete().catch(() => {});
+        throw e;
+      }
       $('#auth-pass').value = '';
       toast('Account created. Complete your profile to unlock matches.');
     } else {
-      const email = await emailFor(u);
-      if (!email) throw new Error('Incorrect username or password.');
-      const {error} = await sb.auth.signInWithPassword({email, password: pw});
-      if (error) throw new Error('Incorrect username or password.');
+      const snap = await db.collection('usernames').doc(u).get();
+      if (!snap.exists) throw new Error('Incorrect username or password.');
+      await auth.signInWithEmailAndPassword(snap.data().email, pw);
       $('#auth-pass').value = '';
     }
     await startMember();
@@ -756,11 +793,12 @@ async function authSubmit(){
     err.textContent = friendly(e);
   } finally {
     btn.disabled = false;
+    btn.textContent = authMode === 'signup' ? 'Create account' : 'Sign in';
   }
 }
 async function signOutMember(){
   stopPolling();
-  await sb.auth.signOut();
+  await auth.signOut();
   me = null; meUid = null;
   PEOPLE = []; rel = {}; rowsByUid = {}; msgs = {}; unread = {};
   gq = ''; openThread = null; closeModal();
@@ -779,8 +817,17 @@ function saveUsernameFromModal(){
   if (!USERNAME_RE.test(u)){ toast('Use 3 to 20 letters, numbers, dots or underscores.'); openUsernameModal(v); return; }
   if (u === me.username){ toast('That is already your username.'); return; }
   run(async () => {
-    if (await usernameTaken(u)) throw new Error('That username is already taken.');
-    check(await sb.from('accounts').update({username: u}).eq('user_id', meUid));
+    const oldRef = db.collection('usernames').doc(me.username);
+    const newRef = db.collection('usernames').doc(u);
+    const oldSnap = await oldRef.get();
+    const email = oldSnap.exists ? oldSnap.data().email : null;
+    if (!email) throw new Error('Could not find your sign-in details. Contact the administrator.');
+    await db.runTransaction(async tx => {
+      if ((await tx.get(newRef)).exists) throw new Error('That username is already taken.');
+      tx.set(newRef, {uid: meUid, email});
+      tx.delete(oldRef);
+      tx.update(db.collection('accounts').doc(meUid), {username: u});
+    });
     me.username = u;
   }, 'Username updated');
 }
@@ -794,7 +841,7 @@ function savePhoneFromModal(){
   const ph = normPhone(v);
   if (!ph){ toast('Enter a valid Ghana number'); openPhoneModal(v); return; }
   run(async () => {
-    check(await sb.from('accounts').update({phone: ph}).eq('user_id', meUid));
+    await db.collection('accounts').doc(meUid).update({phone: ph});
     me.phone = ph;
   }, 'Phone number saved');
 }
@@ -1106,14 +1153,12 @@ async function adminSignIn(){
   const err = $('#admin-err'); err.textContent = '';
   if (!u || !pw){ err.textContent = 'Enter your username and password.'; return; }
   try {
-    const email = await emailFor(u);
-    if (!email) throw new Error('Incorrect username or password.');
-    const {error} = await sb.auth.signInWithPassword({email, password: pw});
-    if (error) throw new Error('Incorrect username or password.');
-    const {data:{session}} = await sb.auth.getSession();
-    meUid = session.user.id;
+    const snap = await db.collection('usernames').doc(u).get();
+    if (!snap.exists) throw new Error('Incorrect username or password.');
+    const cred = await auth.signInWithEmailAndPassword(snap.data().email, pw);
+    meUid = cred.user.uid;
     if (!(await isAdmin())){
-      await sb.auth.signOut(); meUid = null;
+      await auth.signOut(); meUid = null;
       err.textContent = 'This account does not have admin access.';
       return;
     }
@@ -1129,15 +1174,22 @@ async function showAdminApp(){
 }
 async function adminLoad(){
   const [profiles, susp, conns, ms] = await Promise.all([
-    sb.from('profiles').select('*').limit(1000),
-    sb.from('suspensions').select('user_id').eq('suspended', true),
-    sb.from('connections').select('*').limit(1000),
-    sb.from('messages').select('*').order('created_at', {ascending:false}).limit(300)
+    db.collection('profiles').get(),
+    db.collection('suspensions').where('suspended', '==', true).get(),
+    db.collection('connections').get(),
+    db.collection('messages').orderBy('created_at', 'desc').limit(300).get()
   ]);
-  A.profiles = check(profiles).map(p => ({id: p.user_id, name: p.name, age: p.age, city: p.city, bio: p.bio, interests: p.interests || []}));
-  A.susp = new Set(check(susp).map(r => r.user_id));
-  A.conns = check(conns);
-  A.msgs = check(ms);
+  A.profiles = profiles.docs.map(d => {
+    const p = d.data();
+    return {id: d.id, name: p.name, age: p.age, city: p.city, bio: p.bio, interests: p.interests || []};
+  });
+  A.susp = new Set(susp.docs.map(d => d.id));
+  A.conns = conns.docs.map(d => ({id: d.id, ...d.data()}));
+  A.msgs = ms.docs.map(d => {
+    const m = d.data();
+    return {id: d.id, sender_id: m.sender_id, recipient_id: m.recipient_id, text: m.text,
+      created_at: m.created_at && m.created_at.toDate ? m.created_at.toDate() : new Date()};
+  });
 }
 function adminNameOf(uid){
   const p = A.profiles.find(x => x.id === uid);
@@ -1205,32 +1257,32 @@ async function adminAction(act, id){
     }
     if (act === 'suspend'){
       const now = !A.susp.has(id);
-      check(await sb.from('suspensions').upsert({user_id: id, suspended: now}, {onConflict:'user_id'}));
+      await db.collection('suspensions').doc(id).set({suspended: now});
       toast(now ? 'Account suspended' : 'Account restored');
     }
-    if (act === 'delete'){ check(await sb.from('profiles').delete().eq('user_id', id)); toast('Profile deleted'); }
-    if (act === 'delconn'){ check(await sb.from('connections').delete().eq('id', id)); toast('Connection deleted'); }
-    if (act === 'delmsg'){ check(await sb.from('messages').delete().eq('id', id)); toast('Message deleted'); }
+    if (act === 'delete'){ await db.collection('profiles').doc(id).delete(); toast('Profile deleted'); }
+    if (act === 'delconn'){ await db.collection('connections').doc(id).delete(); toast('Connection deleted'); }
+    if (act === 'delmsg'){ await db.collection('messages').doc(id).delete(); toast('Message deleted'); }
   } catch (e) { toast(friendly(e)); }
   await adminLoad();
   adminRender();
 }
 async function adminSaveProfile(id){
   try {
-    check(await sb.from('profiles').update({
+    await db.collection('profiles').doc(id).update({
       name: $('#ad-name').value.trim() || 'Member',
       age: Math.min(99, Math.max(18, +$('#ad-age').value || 18)),
       city: $('#ad-city').value.trim(),
       bio: $('#ad-bio').value.trim(),
       interests: $('#ad-int').value.split(',').map(x => x.trim()).filter(Boolean).slice(0, 20)
-    }).eq('user_id', id));
+    });
     toast('Profile updated');
   } catch (e) { toast(friendly(e)); }
   await adminLoad();
   adminRender();
 }
 async function adminSignOut(){
-  await sb.auth.signOut();
+  await auth.signOut();
   meUid = null;
   location.hash = '';
   await route();
@@ -1239,10 +1291,10 @@ async function adminSignOut(){
 /* ---------- Routing ---------- */
 async function route(){
   stopPolling();
-  const {data:{session}} = await sb.auth.getSession();
+  const user = await currentUser();
   if (location.hash === '#admin'){
-    if (session){
-      meUid = session.user.id;
+    if (user){
+      meUid = user.uid;
       if (await isAdmin()) return showAdminApp();
     }
     return showAdminLogin();
