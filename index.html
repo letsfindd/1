@@ -248,9 +248,32 @@ nav.tabs button{min-width:58px;font-size:11px;padding:6px 4px}
 @keyframes spin{to{transform:rotate(360deg)}}
 .splash-text{color:var(--ink);font-family:var(--font-display);font-size:1.3rem;font-weight:700}
 .splash-sub{color:var(--text-muted);font-size:14px;max-width:320px;min-height:20px}
+.offline{position:fixed;inset:0;background:rgba(253,250,243,.97);display:flex;align-items:center;justify-content:center;padding:24px;z-index:3000}
+.offline[hidden]{display:none!important}
+.offline-card{background:#fff;border:2px solid var(--red);border-radius:16px;padding:28px 26px;max-width:380px;width:100%;text-align:center;box-shadow:var(--shadow-lg)}
+.offline-title{color:var(--red);font-family:var(--font-display);font-size:1.5rem;font-weight:700;margin-bottom:8px}
+.offline-card p{color:var(--text-mid);margin:0 0 18px}
+.red-text{color:var(--red)!important}
+.notice-card{background:#fff;border:1px solid var(--border);border-radius:var(--radius);padding:14px 16px;margin-bottom:10px}
+.notice-card.warn{border-color:#e6c9c5;background:var(--red-pale)}
+.notice-card .mark{display:inline-block;font-size:10.5px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;padding:2px 9px;border-radius:20px;background:var(--green-pale);color:var(--green);margin-bottom:6px}
+.notice-card.warn .mark{background:var(--red);color:#fff}
+.notice-card b{font-size:14.5px}
+.notice-card p{margin:4px 0;color:var(--text-mid);font-size:14px}
+.notice-card small{color:var(--text-muted);font-size:12px}
+.stack{display:flex;flex-direction:column;gap:8px}
 </style>
 </head>
 <body>
+<!-- No internet connection: blocks the app until the connection returns -->
+<div class="offline" id="offline" hidden role="alert">
+  <div class="offline-card">
+    <div class="offline-title">No internet connection</div>
+    <p>letsfind needs an internet connection to work. Reconnect to continue.</p>
+    <button class="btn primary" id="offline-retry" type="button" style="width:100%">Try again</button>
+  </div>
+</div>
+
 <!-- Loading screen: shown until the app has checked the session and loaded the first screen -->
 <div class="splash" id="splash" role="status" aria-live="polite">
   <div class="logo"><span class="flag"><i class="r"></i><i class="g"></i><i class="b"></i></span><div class="wordmark">letsfind</div></div>
@@ -314,6 +337,29 @@ nav.tabs button{min-width:58px;font-size:11px;padding:6px 4px}
   </div>
 </section>
 
+<!-- Account suspended: shows the reason and the end date -->
+<section class="login" id="suspended-screen" hidden>
+  <div class="login-card">
+    <div class="logo"><span class="flag"><i class="r"></i><i class="g"></i><i class="b"></i></span><div class="wordmark">letsfind</div></div>
+    <h1 class="red-text">Account suspended</h1>
+    <p class="lead" id="susp-reason"></p>
+    <p class="lead" id="susp-until"></p>
+    <p class="fine" style="text-align:left">Your account will be restored automatically when the suspension ends.</p>
+    <button class="btn" id="susp-out" type="button" style="width:100%;margin-top:14px">Sign out</button>
+  </div>
+</section>
+
+<!-- Account deactivated: can be reactivated for 7 days -->
+<section class="login" id="deactivated-screen" hidden>
+  <div class="login-card">
+    <div class="logo"><span class="flag"><i class="r"></i><i class="g"></i><i class="b"></i></span><div class="wordmark">letsfind</div></div>
+    <h1>Account deactivated</h1>
+    <p class="lead" id="deact-text"></p>
+    <button class="btn primary" id="deact-reactivate" type="button" style="width:100%">Reactivate account</button>
+    <button class="btn" id="deact-out" type="button" style="width:100%;margin-top:10px">Sign out</button>
+  </div>
+</section>
+
 <!-- One-time admin setup (only while config/admin_setup is open) -->
 <section class="login" id="admin-setup" hidden>
   <div class="login-card">
@@ -346,6 +392,8 @@ nav.tabs button{min-width:58px;font-size:11px;padding:6px 4px}
       <button data-atab="users" class="on">Users</button>
       <button data-atab="connections">Connections</button>
       <button data-atab="messages">Messages</button>
+      <button data-atab="reports">Reports</button>
+      <button data-atab="notices">Notices</button>
     </nav>
   </header>
   <main id="admin-main"></main>
@@ -389,6 +437,7 @@ nav.tabs button{min-width:58px;font-size:11px;padding:6px 4px}
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-functions-compat.js"></script>
 <script>
 /* ---------- Configuration ---------- */
 const CONFIG = {
@@ -415,6 +464,7 @@ const auth = firebase.auth();
 const db = firebase.firestore();
 // Use a connection method that works through most networks, proxies and ad blockers
 db.settings({experimentalForceLongPolling: true});
+const fns = firebase.functions();
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -631,6 +681,7 @@ async function loadMe(){
   if (!accSnap.exists) throw new Error('Account record not found. Contact the administrator.');
   const profSnap = await db.collection('profiles').doc(meUid).get();
   me = toMe(profSnap.exists ? profSnap.data() : null, accSnap.data());
+  me.recoverySet = !!accSnap.data().recovery_set;
 }
 async function loadSuspended(){
   const snap = await db.collection('suspensions').where('suspended', '==', true).get();
@@ -676,10 +727,13 @@ async function loadMessages(){
 async function refreshAll(doRender = true){
   if (!meUid) return;
   try {
+    const {sus} = await accountState();
+    if (sus){ stopPolling(); showSuspended(sus); return; }
     await loadSuspended();
     await loadPeople();
     await loadConnections();
     await loadMessages();
+    await loadNotices();
   } catch (e) { toast(friendly(e)); }
   if (doRender) render(); else updateBadges();
 }
@@ -768,12 +822,16 @@ async function startMember(){
   const user = await currentUser();
   if (!user){ showLogin(); return; }
   meUid = user.uid;
-  if (await isSuspended()){
-    await auth.signOut();
-    meUid = null;
-    showLogin('This account has been suspended. Contact the administrator.');
+  const {acc, sus} = await accountState();
+  if (!acc){ await auth.signOut(); meUid = null; showLogin('Account not found. Contact the administrator.'); return; }
+  if (acc.deactivated_at){
+    const deadline = new Date(acc.deactivated_at.toDate().getTime() + 7 * DAY);
+    if (new Date() < deadline){ showDeactivated(deadline); return; }
+    await auth.signOut(); meUid = null;
+    showLogin('This account was permanently deleted.');
     return;
   }
+  if (sus){ showSuspended(sus); return; }
   await loadMe();
   await refreshAll(false);
   tab = profileComplete() ? 'discover' : 'me';
@@ -1075,7 +1133,7 @@ function renderMessages(){
       </button>`;
     }).join('');
   }
-  return `<h1>Messages</h1><p class="lead">Conversations with your connections.</p>${body}`;
+  return `<h1>Messages</h1><p class="lead">Conversations with your connections.</p>${renderNotices()}${body}`;
 }
 function renderThread(uid){
   const p = person(uid), list = msgs[uid] || [];
@@ -1135,12 +1193,17 @@ function renderMe(){
     <span class="label">Account</span>
     <div class="field"><span class="label">Username</span><div class="stat" style="color:var(--text)">@${esc(me.username)}</div></div>
     <div class="field"><span class="label">Phone</span><div class="stat" style="color:var(--text)">${me.phone ? maskPhone(me.phone) : 'No phone number on file'}</div></div>
+    <div class="field"><span class="label">Recovery code</span><div class="stat" style="color:var(--text)">${me.recoverySet ? 'Set. You can use it to reset your password.' : 'Not set. Set one so you can reset your password if you forget it.'}</div></div>
     <div class="actions" style="margin-bottom:14px">
       <button class="btn" data-act="chg-user">Change username</button>
       <button class="btn" data-act="chg-phone">${me.phone ? 'Change phone number' : 'Add phone number'}</button>
+      <button class="btn" data-act="rc-set">${me.recoverySet ? 'Change recovery code' : 'Set recovery code'}</button>
     </div>
     <p class="hint" style="margin-bottom:12px">Your username and phone number are private and never shown to other members.</p>
-    <button class="btn danger" data-act="signout">Sign out</button>
+    <div class="actions" style="margin-top:10px">
+      <button class="btn" data-act="signout">Sign out</button>
+      <button class="btn danger" data-act="delete-account">Delete account</button>
+    </div>
   </div>`;
 }
 
@@ -1167,6 +1230,50 @@ function startPolling(){
   }, 15000);
 }
 function stopPolling(){ if (pollTimer) clearInterval(pollTimer); pollTimer = null; }
+// navigator.onLine can be true on a network with no internet, so confirm with a real request
+async function reallyOnline(){
+  if (!navigator.onLine) return false;
+  try {
+    const c = new AbortController();
+    const t = setTimeout(() => c.abort(), 5000);
+    await fetch('https://www.gstatic.com/generate_204', {mode: 'no-cors', cache: 'no-store', signal: c.signal});
+    clearTimeout(t);
+    return true;
+  } catch (e) { return false; }
+}
+async function refreshConnection(){
+  const online = await reallyOnline();
+  $('#offline').hidden = online;
+  return online;
+}
+window.addEventListener('offline', () => { refreshConnection(); });
+window.addEventListener('online', async () => {
+  const online = await refreshConnection();
+  if (online && meUid) refreshAll();
+});
+$('#offline-retry') && $('#offline-retry').addEventListener('click', async () => {
+  const online = await refreshConnection();
+  if (online && meUid) refreshAll();
+});
+
+function openRecoveryModal(){
+  modal(me.recoverySet ? 'Change recovery code' : 'Set recovery code',
+    `<p>Choose a 6-digit code. You will need it to reset your password if you forget it. Keep it private.</p>
+     <div class="field" style="margin-top:12px"><label class="label" for="rc-code">6-digit code</label>
+       <input class="pw" id="rc-code" inputmode="numeric" maxlength="6" placeholder="123456" style="letter-spacing:4px;text-align:center"></div>`,
+    [{label:'Save code', cls:'primary', fn:saveRecoveryCode}, {label:'Cancel', fn:() => {}}]);
+}
+async function saveRecoveryCode(){
+  const code = $('#rc-code').value.trim();
+  if (!/^\d{6}$/.test(code)){ toast('Enter exactly 6 digits'); openRecoveryModal(); return; }
+  try {
+    await fns.httpsCallable('recovery')({action: 'set', code});
+    await db.collection('accounts').doc(meUid).update({recovery_set: true});
+    me.recoverySet = true;
+    render();
+    toast('Recovery code saved');
+  } catch (e) { toast(friendly(e)); }
+}
 function hideSplash(){
   const el = $('#splash');
   if (!el) return;
@@ -1174,7 +1281,7 @@ function hideSplash(){
   setTimeout(() => { el.hidden = true; }, 480);
 }
 function showOnly(id){
-  ['shell', 'login', 'admin-login', 'admin-setup', 'admin-app'].forEach(x => { $('#' + x).hidden = (x !== id); });
+  ['shell', 'login', 'admin-login', 'admin-setup', 'admin-app', 'suspended-screen', 'deactivated-screen'].forEach(x => { $('#' + x).hidden = (x !== id); });
 }
 function showLogin(message){
   showOnly('login');
@@ -1259,26 +1366,28 @@ async function showAdminApp(){
   adminRender();
 }
 async function adminLoad(){
-  const [profiles, accounts, susp, conns, ms] = await Promise.all([
+  const [profiles, accounts, susp, conns, ms, reports, notes] = await Promise.all([
     db.collection('profiles').get(),
     db.collection('accounts').get(),
-    db.collection('suspensions').where('suspended', '==', true).get(),
+    db.collection('suspensions').get(),
     db.collection('connections').get(),
-    db.collection('messages').orderBy('created_at', 'desc').limit(300).get()
+    db.collection('messages').orderBy('created_at', 'desc').limit(300).get(),
+    db.collection('reports').where('status', '==', 'open').get(),
+    db.collection('notices').get()
   ]);
   A.accounts = {};
   accounts.docs.forEach(d => { A.accounts[d.id] = d.data(); });
-  A.profiles = profiles.docs.map(d => {
-    const p = d.data();
-    return {id: d.id, name: p.name, age: p.age, city: p.city, bio: p.bio, interests: p.interests || []};
-  });
-  A.susp = new Set(susp.docs.map(d => d.id));
+  A.profiles = profiles.docs.map(d => ({id: d.id, ...d.data()}));
+  A.suspInfo = {}; A.susp = new Set();
+  susp.docs.forEach(d => { A.suspInfo[d.id] = d.data(); if (activeUntil(d.data())) A.susp.add(d.id); });
   A.conns = conns.docs.map(d => ({id: d.id, ...d.data()}));
   A.msgs = ms.docs.map(d => {
     const m = d.data();
     return {id: d.id, sender_id: m.sender_id, recipient_id: m.recipient_id, text: m.text,
       created_at: m.created_at && m.created_at.toDate ? m.created_at.toDate() : new Date()};
   });
+  A.reports = reports.docs.map(d => ({id: d.id, ...d.data()}));
+  A.notices = notes.docs.map(d => ({id: d.id, ...d.data()})).sort((x, y) => tsOf(y) - tsOf(x));
 }
 function adminNameOf(uid){
   const p = A.profiles.find(x => x.id === uid);
@@ -1288,20 +1397,28 @@ function adminRender(){
   document.querySelectorAll('#admin-tabs button').forEach(b => b.classList.toggle('on', b.dataset.atab === adminTab));
   const main = $('#admin-main');
   if (adminTab === 'users'){
-    main.innerHTML = `<h1>Users</h1>
-      <p class="lead">Edit any profile, suspend accounts or remove profiles. Changes apply immediately.</p>
+    main.innerHTML = `<h1>Members</h1>
+      <p class="lead">Every member's details, including username and phone. Admins can view and moderate, but cannot change usernames, phone numbers or passwords.</p>
       <div class="panel" style="padding:0;overflow:auto">
-        <table class="atable"><thead><tr><th>Name</th><th>City</th><th>Age</th><th>Status</th><th></th></tr></thead><tbody>
-        ${A.profiles.map(o => `<tr>
-          <td>${esc(o.name || 'New member')}</td>
-          <td>${esc(o.city || '')}</td>
-          <td>${o.age || ''}</td>
-          <td>${A.susp.has(o.id) ? '<span class="tag shared" style="background:var(--red-pale);color:var(--red)">Suspended</span>' : '<span class="tag shared">Active</span>'}</td>
-          <td class="aact">
-            <button class="btn quiet" data-adm="edit" data-id="${o.id}">Edit</button>
-            <button class="btn quiet" data-adm="suspend" data-id="${o.id}">${A.susp.has(o.id) ? 'Restore' : 'Suspend'}</button>
-            <button class="btn danger" data-adm="delete" data-id="${o.id}">Delete</button>
-          </td></tr>`).join('') || '<tr><td colspan="5" class="hint">No profiles yet.</td></tr>'}
+        <table class="atable"><thead><tr><th>Name</th><th>Username</th><th>Phone</th><th>City</th><th>Status</th><th></th></tr></thead><tbody>
+        ${A.profiles.map(o => {
+          const acc = A.accounts[o.id] || {};
+          return `<tr>
+            <td>${esc(o.name || 'New member')}</td>
+            <td>@${esc(acc.username || '')}</td>
+            <td>${esc(acc.phone || '')}</td>
+            <td>${esc(o.city || '')}</td>
+            <td>${statusTag(o.id)}</td>
+            <td class="aact">
+              <button class="btn quiet" data-adm="details" data-id="${o.id}">Details</button>
+              <button class="btn quiet" data-adm="edit" data-id="${o.id}">Edit</button>
+              ${A.susp.has(o.id)
+                ? `<button class="btn quiet" data-adm="restore" data-id="${o.id}">Restore</button>`
+                : `<button class="btn quiet" data-adm="suspend" data-id="${o.id}">Suspend</button>`}
+              <button class="btn danger" data-adm="delete" data-id="${o.id}">Delete</button>
+              ${deactivatedOverWeek(o.id) ? `<button class="btn danger" data-adm="purge" data-id="${o.id}">Purge</button>` : ''}
+            </td></tr>`;
+        }).join('') || '<tr><td colspan="6" class="hint">No profiles yet.</td></tr>'}
         </tbody></table>
       </div>`;
   } else if (adminTab === 'connections'){
@@ -1316,7 +1433,7 @@ function adminRender(){
           <td class="aact"><button class="btn danger" data-adm="delconn" data-id="${c.id}">Delete</button></td></tr>`).join('') || '<tr><td colspan="4" class="hint">No connections yet.</td></tr>'}
         </tbody></table>
       </div>`;
-  } else {
+  } else if (adminTab === 'messages'){
     main.innerHTML = `<h1>Messages</h1>
       <p class="lead">The 300 most recent messages. Deleting removes the message for both people.</p>
       <div class="panel" style="padding:0;overflow:auto">
@@ -1329,23 +1446,61 @@ function adminRender(){
           <td class="aact"><button class="btn danger" data-adm="delmsg" data-id="${m.id}">Delete</button></td></tr>`).join('') || '<tr><td colspan="5" class="hint">No messages yet.</td></tr>'}
         </tbody></table>
       </div>`;
+  } else if (adminTab === 'reports'){
+    const groups = {};
+    A.reports.forEach(r => { (groups[r.target_id] = groups[r.target_id] || []).push(r); });
+    const rows = Object.keys(groups).sort((a, b) => groups[b].length - groups[a].length);
+    main.innerHTML = `<h1>Reports</h1>
+      <p class="lead">Open reports, grouped by member. Warn the member, suspend the account with a reason, or dismiss the reports.</p>
+      <div class="panel" style="padding:0;overflow:auto">
+        <table class="atable"><thead><tr><th>Member</th><th>Reports</th><th>Reasons</th><th></th></tr></thead><tbody>
+        ${rows.map(uid => {
+          const list = groups[uid];
+          const reasons = [...new Set(list.map(r => r.reason))].join(', ');
+          return `<tr>
+            <td>${esc(adminNameOf(uid))}</td>
+            <td><b>${list.length}</b></td>
+            <td style="max-width:300px">${esc(reasons)}</td>
+            <td class="aact">
+              <button class="btn quiet" data-adm="warn" data-id="${uid}">Warn</button>
+              <button class="btn danger" data-adm="suspend" data-id="${uid}">Suspend</button>
+              <button class="btn quiet" data-adm="dismiss" data-id="${uid}">Dismiss</button>
+            </td></tr>`;
+        }).join('') || '<tr><td colspan="4" class="hint">No open reports.</td></tr>'}
+        </tbody></table>
+      </div>`;
+  } else {
+    main.innerHTML = `<h1>Notifications</h1>
+      <p class="lead">Send a message to every user. It appears in their Messages tab.</p>
+      <div class="panel">
+        <div class="field"><label class="label" for="all-title">Title</label><input type="text" id="all-title" maxlength="80"></div>
+        <div class="field"><label class="label" for="all-msg">Message</label><textarea id="all-msg" rows="3" maxlength="500"></textarea></div>
+        <button class="btn primary" data-adm="send-all" type="button">Send to all users</button>
+      </div>
+      <div class="panel" style="padding:0;overflow:auto">
+        <table class="atable"><thead><tr><th>When</th><th>To</th><th>Title</th><th>Message</th><th></th></tr></thead><tbody>
+        ${A.notices.map(n => `<tr>
+          <td>${esc(timeLabel(new Date(tsOf(n))))}</td>
+          <td>${n.to === 'all' ? 'All users' : esc(adminNameOf(n.to))}</td>
+          <td>${esc(n.title || '')}</td>
+          <td style="max-width:300px">${esc(n.message || '')}</td>
+          <td class="aact"><button class="btn danger" data-adm="delnotice" data-id="${n.id}">Delete</button></td></tr>`).join('') || '<tr><td colspan="5" class="hint">No notifications yet.</td></tr>'}
+        </tbody></table>
+      </div>`;
   }
 }
 async function adminAction(act, id){
+  if (await adminExtra(act, id)) { await adminLoad(); adminRender(); return; }
   try {
     if (act === 'edit'){
-      const o = A.profiles.find(x => x.id === id);
-      const acc = A.accounts[id] || {};
-      modal('Edit member', `
-        <div class="row">
-          <div class="field"><label class="label" for="ad-username">Username</label><input type="text" id="ad-username" value="${esc(acc.username || '')}"></div>
-          <div class="field"><label class="label" for="ad-phone">Phone (Ghana)</label><input type="text" id="ad-phone" value="${esc(acc.phone || '')}"></div>
-        </div>
+      const o = A.profiles.find(x => x.id === id) || {};
+      modal('Edit profile details', `
+        <p class="hint" style="margin-bottom:10px">Admins can't change usernames, phone numbers or passwords.</p>
         <div class="field"><label class="label" for="ad-name">Name</label><input type="text" id="ad-name" value="${esc(o.name || '')}"></div>
         <div class="row"><div class="field"><label class="label" for="ad-age">Age</label><input type="number" id="ad-age" min="18" max="99" value="${o.age || 25}"></div>
         <div class="field"><label class="label" for="ad-city">City</label><input type="text" id="ad-city" value="${esc(o.city || '')}"></div></div>
         <div class="field"><label class="label" for="ad-bio">Bio</label><textarea id="ad-bio" rows="3">${esc(o.bio || '')}</textarea></div>
-        <div class="field"><label class="label" for="ad-int">Interests (comma separated)</label><input type="text" id="ad-int" value="${esc(o.interests.join(', '))}"></div>`,
+        <div class="field"><label class="label" for="ad-int">Interests (comma separated)</label><input type="text" id="ad-int" value="${esc((o.interests || []).join(', '))}"></div>`,
         [{label:'Save changes', cls:'primary', fn:() => adminSaveProfile(id)}, {label:'Cancel', fn:() => {}}]);
       return;
     }
@@ -1362,28 +1517,7 @@ async function adminAction(act, id){
   adminRender();
 }
 async function adminSaveProfile(id){
-  const acc = A.accounts[id] || {};
   try {
-    const newU = normUser($('#ad-username').value);
-    const phoneRaw = $('#ad-phone').value.trim();
-    const newPh = phoneRaw ? normPhone(phoneRaw) : null;
-    if (phoneRaw && !newPh) throw new Error('Enter a valid Ghana number, for example 024 123 4567.');
-    if (newU !== acc.username){
-      if (!USERNAME_RE.test(newU)) throw new Error('Use 3 to 20 letters, numbers, dots or underscores.');
-      const oldSnap = await db.collection('usernames').doc(acc.username).get();
-      const email = oldSnap.exists ? oldSnap.data().email : null;
-      if (!email) throw new Error('Could not find this member\'s sign-in details.');
-      await db.runTransaction(async tx => {
-        const newRef = db.collection('usernames').doc(newU);
-        if ((await tx.get(newRef)).exists) throw new Error('That username is already taken.');
-        tx.set(newRef, {uid: id, email});
-        tx.delete(db.collection('usernames').doc(acc.username));
-        tx.update(db.collection('accounts').doc(id), {username: newU});
-      });
-    }
-    if (newPh && newPh !== acc.phone){
-      await db.collection('accounts').doc(id).update({phone: newPh});
-    }
     await db.collection('profiles').doc(id).update({
       name: $('#ad-name').value.trim() || 'Member',
       age: Math.min(99, Math.max(18, +$('#ad-age').value || 18)),
@@ -1391,7 +1525,7 @@ async function adminSaveProfile(id){
       bio: $('#ad-bio').value.trim(),
       interests: $('#ad-int').value.split(',').map(x => x.trim()).filter(Boolean).slice(0, 20)
     });
-    toast('Member updated');
+    toast('Profile updated');
   } catch (e) { toast(friendly(e)); }
   await adminLoad();
   adminRender();
@@ -1401,6 +1535,207 @@ async function adminSignOut(){
   meUid = null;
   location.hash = '';
   await route();
+}
+
+/* ---------- Account state: suspensions, deactivation, notices ---------- */
+const DAY = 86400000;
+const REPORT_REASONS = ['Fake profile', 'Harassment or abuse', 'Inappropriate content', 'Scam or spam', 'Underage user', 'Other'];
+function activeUntil(s){ return !!(s && s.suspended && s.until && s.until.toDate && s.until.toDate() > new Date()); }
+async function accountState(){
+  const accSnap = await db.collection('accounts').doc(meUid).get();
+  const susSnap = await db.collection('suspensions').doc(meUid).get();
+  const sus = susSnap.exists && activeUntil(susSnap.data()) ? susSnap.data() : null;
+  return {acc: accSnap.exists ? accSnap.data() : null, sus};
+}
+function showSuspended(sus){
+  const until = sus.until.toDate();
+  const indefinite = until.getFullYear() >= 2099;
+  $('#susp-reason').textContent = 'Reason: ' + (sus.reason || 'No reason was given.');
+  $('#susp-until').textContent = indefinite
+    ? 'This suspension lasts until further notice.'
+    : 'Suspended until ' + until.toLocaleString(undefined, {dateStyle: 'medium', timeStyle: 'short'}) + '.';
+  showOnly('suspended-screen');
+  // Re-check when the suspension ends (at most once an hour, so long suspensions are re-checked too)
+  setTimeout(() => startMember(), Math.min(until - new Date() + 1000, 3600000));
+}
+function showDeactivated(deadline){
+  $('#deact-text').textContent = 'Your account was deactivated. You can reactivate it until ' +
+    deadline.toLocaleString(undefined, {dateStyle: 'medium', timeStyle: 'short'}) + '. After that it is permanently deleted.';
+  showOnly('deactivated-screen');
+}
+async function reactivateAccount(){
+  try {
+    const accSnap = await db.collection('accounts').doc(meUid).get();
+    const wasSaved = !!(accSnap.exists && accSnap.data().was_saved);
+    await db.collection('accounts').doc(meUid).update({deactivated_at: null, was_saved: null});
+    await db.collection('profiles').doc(meUid).set({saved: wasSaved}, {merge: true});
+    toast('Account reactivated');
+  } catch (e) { toast(friendly(e)); return; }
+  await startMember();
+}
+function confirmDeactivate(){
+  modal('Delete your account?', `<p>Your profile will be hidden from everyone and you will be signed out.</p>
+    <p>You can reactivate it within 7 days. After 7 days the account and its profile are permanently deleted.</p>`,
+    [{label:'Delete my account', cls:'danger', fn:deactivateAccount}, {label:'Cancel', fn:() => {}}]);
+}
+async function deactivateAccount(){
+  try {
+    await db.collection('accounts').doc(meUid).update({deactivated_at: serverTime(), was_saved: !!me.saved});
+    await db.collection('profiles').doc(meUid).set({saved: false}, {merge: true});
+  } catch (e) { toast(friendly(e)); return; }
+  stopPolling();
+  await auth.signOut();
+  me = null; meUid = null; PEOPLE = []; rel = {}; rowsByUid = {}; msgs = {}; unread = {}; notices = [];
+  showLogin('Your account was deactivated. Sign in within 7 days to reactivate it.');
+}
+let notices = [];
+async function loadNotices(){
+  const [a, b] = await Promise.all([
+    db.collection('notices').where('to', '==', 'all').get(),
+    db.collection('notices').where('to', '==', meUid).get()
+  ]);
+  notices = [...a.docs, ...b.docs].map(d => ({id: d.id, ...d.data()})).sort((x, y) => tsOf(y) - tsOf(x));
+}
+function renderNotices(){
+  if (!notices.length) return '';
+  return `<h2>Notifications</h2>` + notices.slice(0, 30).map(n => {
+    const label = n.kind === 'warning' ? 'Warning' : n.kind === 'suspension' ? 'Account' : 'Notice';
+    const warn = n.kind === 'warning' || n.kind === 'suspension';
+    return `<div class="notice-card ${warn ? 'warn' : ''}"><span class="mark">${label}</span><b>${esc(n.title || '')}</b><p>${esc(n.message || '')}</p><small>${esc(timeLabel(new Date(tsOf(n))))}</small></div>`;
+  }).join('');
+}
+
+/* ---------- Reports ---------- */
+function openReport(uid){
+  const p = person(uid);
+  modal(`Report ${first(p)}`, `
+    <div class="field"><label class="label" for="rep-reason">Reason</label>
+      <select id="rep-reason">${REPORT_REASONS.map(r => `<option>${esc(r)}</option>`).join('')}</select></div>
+    <div class="field"><label class="label" for="rep-details">Details (optional)</label>
+      <textarea id="rep-details" rows="3" maxlength="500"></textarea></div>`,
+    [{label:'Send report', cls:'primary', fn:() => submitReport(uid)}, {label:'Cancel', fn:() => {}}]);
+}
+function submitReport(uid){
+  const reason = $('#rep-reason').value;
+  const details = $('#rep-details').value.trim().slice(0, 500);
+  run(() => db.collection('reports').add({
+    reporter_id: meUid, target_id: uid, reason, details, status: 'open', created_at: serverTime()
+  }), 'Report sent. Thank you.');
+}
+
+/* ---------- Admin: reports, warnings, suspensions, notices, purge ---------- */
+async function resolveReports(uid, status){
+  const snap = await db.collection('reports').where('target_id', '==', uid).where('status', '==', 'open').get();
+  const batch = db.batch();
+  snap.docs.forEach(d => batch.update(d.ref, {status}));
+  await batch.commit();
+}
+function openWarnModal(uid){
+  modal('Send a warning', `<div class="field"><label class="label" for="warn-msg">Message to the member</label><textarea id="warn-msg" rows="3" maxlength="500"></textarea></div>`,
+    [{label:'Send warning', cls:'primary', fn:() => sendWarning(uid)}, {label:'Cancel', fn:() => {}}]);
+}
+async function sendWarning(uid){
+  const msg = $('#warn-msg').value.trim();
+  if (!msg){ toast('Write the warning first'); openWarnModal(uid); return; }
+  try {
+    await db.collection('notices').add({to: uid, kind: 'warning', title: 'Warning from letsfind', message: msg, created_at: serverTime()});
+    await resolveReports(uid, 'actioned');
+    toast('Warning sent');
+  } catch (e) { toast(friendly(e)); }
+}
+function openSuspendModal(uid){
+  const p = A.profiles.find(x => x.id === uid);
+  modal(`Suspend ${p ? p.name : 'member'}`, `
+    <div class="field"><label class="label" for="sus-reason">Reason (shown to the member)</label><textarea id="sus-reason" rows="3" maxlength="300"></textarea></div>
+    <div class="field"><label class="label" for="sus-days">Duration</label>
+      <select id="sus-days"><option value="1">1 day</option><option value="7" selected>7 days</option><option value="30">30 days</option><option value="indef">Until further notice</option></select></div>`,
+    [{label:'Suspend account', cls:'danger', fn:() => suspendMember(uid)}, {label:'Cancel', fn:() => {}}]);
+}
+async function suspendMember(uid){
+  const reason = $('#sus-reason').value.trim();
+  const days = $('#sus-days').value;
+  if (!reason){ toast('Enter a reason for the suspension'); openSuspendModal(uid); return; }
+  const until = days === 'indef' ? new Date('2100-01-01T00:00:00Z') : new Date(Date.now() + (+days) * DAY);
+  try {
+    await db.collection('suspensions').doc(uid).set({
+      suspended: true, reason, until: firebase.firestore.Timestamp.fromDate(until), created_at: serverTime()
+    });
+    await db.collection('notices').add({
+      to: uid, kind: 'suspension', title: 'Your account has been suspended',
+      message: `Reason: ${reason}. ` + (days === 'indef' ? 'This lasts until further notice.' : `Until ${until.toLocaleDateString()}.`),
+      created_at: serverTime()
+    });
+    await resolveReports(uid, 'actioned');
+    toast('Account suspended');
+  } catch (e) { toast(friendly(e)); }
+}
+function openDetails(id){
+  const p = A.profiles.find(x => x.id === id) || {};
+  const acc = A.accounts[id] || {};
+  const row = (k, v) => `<tr><td class="hint" style="padding:7px 12px 7px 0;white-space:nowrap;vertical-align:top">${k}</td><td style="padding:7px 0;word-break:break-word">${v}</td></tr>`;
+  const styles = Object.entries(p.subs || {}).map(([k, v]) => `${esc(k)}: ${v.map(esc).join(', ')}`).join(' · ');
+  const traits = Object.entries(p.traits || {}).map(([k, v]) => `${esc(k)} ${v}`).join(', ');
+  modal(p.name || 'Member', `<table style="width:100%;font-size:14px;border-collapse:collapse">
+    ${row('Username', '@' + esc(acc.username || '—'))}
+    ${row('Phone', esc(acc.phone || 'Not set'))}
+    ${row('Status', statusTag(id))}
+    ${row('Age', esc(p.age || '—'))}
+    ${row('Gender', esc(p.gender || '—'))}
+    ${row('Looking for', esc(p.looking_for || '—'))}
+    ${row('City', esc(p.city || '—'))}
+    ${row('Location', p.lat != null ? `${Number(p.lat).toFixed(4)}, ${Number(p.lng).toFixed(4)}` : 'Not shared')}
+    ${row('Interests', esc((p.interests || []).join(', ') || '—'))}
+    ${row('Styles', styles || '—')}
+    ${row('Personality', traits || '—')}
+    ${row('Bio', esc(p.bio || '—'))}
+    ${row('Recovery code', acc.recovery_set ? 'Set by the member (stored as a hidden, hashed value)' : 'Not set')}
+    ${row('Password', 'Not visible. Passwords are stored securely and cannot be displayed.')}
+  </table>`, [{label:'Close', fn:() => {}}]);
+}
+
+async function adminExtra(act, id){
+  if (act === 'details'){ openDetails(id); return true; }
+  if (act === 'suspend'){ openSuspendModal(id); return true; }
+  if (act === 'warn'){ openWarnModal(id); return true; }
+  if (act === 'restore'){
+    await db.collection('suspensions').doc(id).set({suspended: false}, {merge: true});
+    toast('Account restored'); return true;
+  }
+  if (act === 'dismiss'){ await resolveReports(id, 'dismissed'); toast('Reports dismissed'); return true; }
+  if (act === 'purge'){
+    const acc = A.accounts[id] || {};
+    const batch = db.batch();
+    if (acc.username) batch.delete(db.collection('usernames').doc(acc.username));
+    batch.delete(db.collection('accounts').doc(id));
+    batch.delete(db.collection('profiles').doc(id));
+    batch.delete(db.collection('suspensions').doc(id));
+    await batch.commit();
+    toast('Account permanently deleted'); return true;
+  }
+  if (act === 'send-all'){
+    const title = $('#all-title').value.trim();
+    const message = $('#all-msg').value.trim();
+    if (!title || !message){ toast('Add a title and a message'); return true; }
+    await db.collection('notices').add({to: 'all', kind: 'notice', title, message, created_at: serverTime()});
+    $('#all-title').value = ''; $('#all-msg').value = '';
+    toast('Notification sent to all users'); return true;
+  }
+  if (act === 'delnotice'){ await db.collection('notices').doc(id).delete(); toast('Notification deleted'); return true; }
+  return false;
+}
+function statusTag(id){
+  const acc = A.accounts[id] || {};
+  if (acc.deactivated_at) return '<span class="tag">Deactivated</span>';
+  if (A.susp.has(id)){
+    const until = A.suspInfo[id] && A.suspInfo[id].until && A.suspInfo[id].until.toDate ? A.suspInfo[id].until.toDate() : null;
+    const txt = until && until.getFullYear() < 2099 ? 'Suspended until ' + until.toLocaleDateString() : 'Suspended';
+    return `<span class="tag" style="background:var(--red-pale);color:var(--red)">${txt}</span>`;
+  }
+  return '<span class="tag shared">Active</span>';
+}
+function deactivatedOverWeek(id){
+  const acc = A.accounts[id] || {};
+  return !!(acc.deactivated_at && acc.deactivated_at.toDate && (Date.now() - acc.deactivated_at.toDate().getTime()) > 7 * DAY);
 }
 
 /* ---------- Routing ---------- */
@@ -1470,6 +1805,8 @@ document.addEventListener('click', e => {
   else if (act === 'chg-user') openUsernameModal('');
   else if (act === 'chg-phone') openPhoneModal(me.phone ? me.phone.slice(4) : '');
   else if (act === 'signout') signOutMember();
+  else if (act === 'delete-account') confirmDeactivate();
+  else if (act === 'rc-set') openRecoveryModal();
   else if (act === 'int'){
     const v = a.dataset.v;
     const idx = me.interests.findIndex(x => sameWord(x, v));
@@ -1533,6 +1870,7 @@ function showProfile(uid){
   }
   if (st === 'sent') buttons.push({label:'Cancel request', fn:() => cancelRequest(uid)});
   if (st === 'connected') buttons.push({label:'Send message', cls:'primary', fn:() => openChat(uid)});
+  buttons.push({label:'Report', fn:() => openReport(uid)});
   buttons.push({label:'Block', cls:'danger', fn:() => confirmBlock(uid)});
   buttons.push({label:'Close', fn:() => {}});
   modal(p.name, html, buttons);
@@ -1568,18 +1906,35 @@ document.addEventListener('change', e => {
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal(); });
 document.addEventListener('click', e => {
   if (e.target.id === 'auth-toggle'){ e.preventDefault(); setAuthMode(authMode === 'signin' ? 'signup' : 'signin'); }
+  if (e.target.id === 'susp-out' || e.target.id === 'deact-out') signOutMember();
+  if (e.target.id === 'deact-reactivate') reactivateAccount();
   if (e.target.id === 'admin-back'){ e.preventDefault(); location.hash = ''; route().catch(err => showFatal(friendly(err))); }
 });
 window.addEventListener('hashchange', () => { route().catch(e => showFatal(friendly(e))); });
 
 /* ---------- Start ---------- */
-const slowTimer = setTimeout(() => {
-  $('#splash-sub').textContent = 'This is taking longer than usual. Check your internet connection.';
+refreshConnection();
+const slowTimer = setTimeout(async () => {
+  if (!(await reallyOnline())){
+    $('#splash-text').textContent = 'No internet connection';
+    $('#splash-text').classList.add('red-text');
+    $('#splash-sub').classList.add('red-text');
+    $('#splash-sub').textContent = 'Connect to the internet to open letsfind.';
+  } else {
+    $('#splash-sub').textContent = 'This is taking longer than usual. Please keep waiting.';
+  }
 }, 8000);
 route()
   .then(() => { clearTimeout(slowTimer); hideSplash(); })
-  .catch(e => {
+  .catch(async e => {
     clearTimeout(slowTimer);
+    if (!(await reallyOnline())){
+      $('#splash-text').textContent = 'No internet connection';
+      $('#splash-text').classList.add('red-text');
+      $('#splash-sub').classList.add('red-text');
+      $('#splash-sub').textContent = 'Connect to the internet, then reload the page.';
+      return;
+    }
     $('#splash-text').textContent = 'Could not open letsfind';
     $('#splash-sub').textContent = ((e && e.message) || 'Something went wrong.') + ' Reload the page to try again.';
   });
