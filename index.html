@@ -744,8 +744,6 @@ async function loadMe(){
   const profSnap = await db.collection('profiles').doc(meUid).get();
   me = toMe(profSnap.exists ? profSnap.data() : null, accSnap.data());
   me.pushOn = !!(accSnap.data().push_tokens && accSnap.data().push_tokens.length);
-  const vSnap = await db.collection('verifications').doc(meUid).get();
-  me.verifyStatus = vSnap.exists ? vSnap.data().status : null;
 }
 async function loadSuspended(){
   const snap = await db.collection('suspensions').where('suspended', '==', true).get();
@@ -797,8 +795,8 @@ async function refreshAll(doRender = true){
     await loadPeople();
     await loadConnections();
     await loadMessages();
-    await loadNotices();
   } catch (e) { toast(friendly(e)); }
+  try { await loadNotices(); } catch (e) { notices = []; }
   if (doRender) render(); else { updateBadges(); renderRailList(); }
 }
 
@@ -1458,8 +1456,7 @@ async function adminLoad(){
   });
   A.reports = reports.docs.map(d => ({id: d.id, ...d.data()}));
   A.notices = notes.docs.map(d => ({id: d.id, ...d.data()})).sort((x, y) => tsOf(y) - tsOf(x));
-  const vs = await db.collection('verifications').where('status', '==', 'pending').get();
-  A.verifs = vs.docs.map(d => ({id: d.id, ...d.data()}));
+  A.verifs = [];
 }
 function adminNameOf(uid){
   const p = A.profiles.find(x => x.id === uid);
