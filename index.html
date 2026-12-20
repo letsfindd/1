@@ -2530,6 +2530,64 @@ async function submitVerification(){
   } catch (e) { toast(friendly(e)); }
 }
 
+/* ---------- Presence: online and last active ---------- */
+let presMap = {}, presUnsub = null, presTimer = null, presSig = '';
+const ONLINE_WINDOW = 3 * 60 * 1000;
+function setPresence(online){
+  if (!meUid) return;
+  db.collection('presence').doc(meUid).set({online, last_seen: serverTime()}, {merge: true}).catch(() => {});
+}
+function isOnline(uid){
+  const p = presMap[uid];
+  if (!p || !p.online || !p.last_seen || !p.last_seen.toDate) return false;
+  return Date.now() - p.last_seen.toDate().getTime() < ONLINE_WINDOW;
+}
+function lastSeenOf(uid){
+  const p = presMap[uid];
+  return p && p.last_seen && p.last_seen.toDate ? p.last_seen.toDate() : null;
+}
+function presenceDot(uid){
+  return `<span class="pdot ${isOnline(uid) ? 'on' : 'off'}" aria-label="${isOnline(uid) ? 'Online' : 'Offline'}"></span>`;
+}
+function presenceText(uid){
+  if (isOnline(uid)) return '<span class="pstatus on">Online</span>';
+  const seen = lastSeenOf(uid);
+  return `<span class="pstatus off">Offline${seen ? ` · last active ${esc(timeFull(seen))}` : ''}</span>`;
+}
+function presenceSignature(){
+  return JSON.stringify(PEOPLE.filter(p => rel[p.id] === 'connected' || rel[p.id] === 'blocked').map(p => [p.id, isOnline(p.id)]));
+}
+function onPresenceChanged(){
+  const sig = presenceSignature();
+  if (sig === presSig) return;
+  presSig = sig;
+  const typing = document.activeElement && ['INPUT', 'TEXTAREA'].includes(document.activeElement.tagName);
+  if (typing || pointerBusy || tab === 'me' || !meUid){ renderRailList(); return; }
+  render();
+}
+function startPresence(){
+  stopPresence();
+  setPresence(true);
+  presTimer = setInterval(() => { if (!document.hidden) setPresence(true); }, 60 * 1000);
+  presUnsub = db.collection('presence').onSnapshot(snap => {
+    presMap = {};
+    snap.docs.forEach(d => { presMap[d.id] = d.data(); });
+    onPresenceChanged();
+  }, () => {});
+}
+function stopPresence(){
+  if (presTimer) clearInterval(presTimer);
+  presTimer = null;
+  if (presUnsub) presUnsub();
+  presUnsub = null;
+  presMap = {}; presSig = '';
+}
+document.addEventListener('visibilitychange', () => {
+  if (!meUid) return;
+  setPresence(!document.hidden);
+});
+window.addEventListener('pagehide', () => { if (meUid) setPresence(false); });
+
 /* ---------- Pinned chats ---------- */
 function isPinned(uid){ return ((me && me.pinned) || []).includes(uid); }
 async function togglePin(uid){
