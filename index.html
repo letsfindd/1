@@ -352,6 +352,20 @@ nav.tabs button{min-width:58px;font-size:11px;padding:6px 4px}
   #admin-main{margin-left:240px;max-width:none;padding:36px 44px 60px}
   #admin-main h1{font-size:2rem}
 }
+.blocked-banner{background:var(--red-pale);color:var(--red);border:1px solid #e6c9c5;border-radius:10px;padding:10px 14px;font-size:13.5px;font-weight:600;margin:0 0 10px}
+.blocked-note{text-align:center;color:var(--text-muted);font-size:13.5px;padding:14px;border:1px dashed var(--border);border-radius:12px;background:#fff}
+.hello .logout-link{background:none;border:0;color:var(--gold);font-weight:700;cursor:pointer;padding:0;font-size:inherit}
+@media (min-width:1100px){
+  #shell .topbar-inner{height:auto;max-width:none;padding:18px 32px;align-items:flex-start}
+  #shell .top-title{margin-left:0;text-align:left;flex:1;white-space:normal;overflow:visible;color:#fff;font-size:15px}
+  #shell .top-title b{display:block;font-size:68px;line-height:1.05;font-family:var(--font-display);font-weight:700;color:#fff}
+  #shell .top-title small{display:block;font-size:18px;color:rgba(255,255,255,.85);margin-top:6px}
+  #shell .hello{display:flex;flex-direction:column;align-items:flex-end;gap:10px;color:#fff;font-size:18px;font-weight:700;white-space:nowrap;padding-top:6px}
+  #shell .hello b{font-size:18px;font-weight:700;color:#fff}
+  #shell .hello .logout-link{font-size:18px;font-weight:700;color:var(--gold);text-decoration:underline}
+  nav.tabs{top:190px}
+  .rail{top:190px}
+}
 </style>
 </head>
 <body>
@@ -822,7 +836,7 @@ async function loadConnections(){
   [...a.docs, ...b.docs].forEach(d => {
     const r = d.data();
     const other = r.from_id === meUid ? r.to_id : r.from_id;
-    rowsByUid[other] = {id: d.id, from: r.from_id, to: r.to_id, status: r.status, blockedBy: r.blocked_by || null};
+    rowsByUid[other] = {id: d.id, from: r.from_id, to: r.to_id, status: r.status, blockedBy: r.blocked_by || null, prevStatus: r.prev_status || null};
     if (r.status === 'accepted') rel[other] = 'connected';
     else if (r.status === 'blocked') rel[other] = 'blocked';
     else if (r.status === 'declined') rel[other] = 'declined';
@@ -877,12 +891,26 @@ function cancelRequest(uid){
   return run(() => db.collection('connections').doc(pairOf(meUid, uid)).delete(), 'Request cancelled');
 }
 function blockUser(uid){
-  return run(() => db.collection('connections').doc(pairOf(meUid, uid)).set({
-    from_id: meUid, to_id: uid, status: 'blocked', blocked_by: meUid, created_at: serverTime()
-  }, {merge: true}), 'Blocked');
+  return run(async () => {
+    const ex = rowsByUid[uid];
+    const ref = db.collection('connections').doc(pairOf(meUid, uid));
+    await ref.set({
+      from_id: ex ? ex.from : meUid, to_id: ex ? ex.to : uid,
+      status: 'blocked', blocked_by: meUid, prev_status: ex ? ex.status : 'none',
+      created_at: serverTime()
+    }, {merge: true});
+  }, 'Blocked');
 }
 function unblockUser(uid){
-  return run(() => db.collection('connections').doc(pairOf(meUid, uid)).delete(), 'Unblocked');
+  return run(async () => {
+    const ex = rowsByUid[uid];
+    const ref = db.collection('connections').doc(pairOf(meUid, uid));
+    if (ex && ex.prevStatus === 'accepted'){
+      await ref.update({status: 'accepted', blocked_by: null, prev_status: null});
+    } else {
+      await ref.delete();
+    }
+  }, 'Unblocked');
 }
 let replyDraft = null;
 function unreadCountOf(uid){ return (msgs[uid] || []).filter(m => m.from === 'them' && !m.read).length; }
@@ -944,7 +972,7 @@ async function markRead(uid){
   updateBadges();
 }
 function openChat(uid){
-  if (rel[uid] !== 'connected') return;
+  if (rel[uid] !== 'connected' && rel[uid] !== 'blocked') return;
   if (!person(uid)){ toast('This member’s profile is not available right now.'); return; }
   tab = 'messages'; openThread = uid;
   gq = ''; $('#gq').value = '';
@@ -1306,9 +1334,9 @@ function renderConnections(){
 
 /* ---------- Messages ---------- */
 function renderMessages(){
-  if (openThread && rel[openThread] === 'connected') return renderThread(openThread);
+  if (openThread && (rel[openThread] === 'connected' || rel[openThread] === 'blocked')) return renderThread(openThread);
   openThread = null;
-  const conv = PEOPLE.filter(p => rel[p.id] === 'connected')
+  const conv = PEOPLE.filter(p => rel[p.id] === 'connected' || rel[p.id] === 'blocked')
     .sort((a,b) => (isPinned(b.id) - isPinned(a.id)) || (new Date((lastMsg(b.id) || {}).at || 0)) - (new Date((lastMsg(a.id) || {}).at || 0)));
   let body;
   if (!conv.length){
@@ -1317,12 +1345,12 @@ function renderMessages(){
     body = conv.map(p => {
       const lm = lastMsg(p.id);
       const n = unreadCountOf(p.id);
-      const preview = n > 1 ? `${n} new messages` : (lm ? (lm.from === 'me' ? 'You: ' : '') + lm.text : 'No messages yet. Say hello.');
+      const preview = rel[p.id] === 'blocked' ? 'Chat blocked' : (n > 1 ? `${n} new messages` : (lm ? (lm.from === 'me' ? 'You: ' : '') + lm.text : 'No messages yet. Say hello.'));
       const isUnread = !!unread[p.id];
       return `<div class="conv ${isUnread ? 'unread' : ''}" role="button" tabindex="0" data-act="open" data-id="${p.id}">
         <div class="avatar" style="background:${tone(p.id)};color:${toneInk(p.id)}">${initials(p.name)}</div>
         <div class="conv-main">
-          <div class="conv-top"><span style="color:inherit;font-weight:600;font-size:14.5px">${esc(p.name)}</span><span>${timeLabel(lm && lm.at)}</span></div>
+          <div class="conv-top"><span style="color:inherit;font-weight:600;font-size:14.5px">${rel[p.id] === 'blocked' ? '🚫 ' : ''}${esc(p.name)}</span><span>${timeLabel(lm && lm.at)}</span></div>
           <div class="conv-prev">${esc(preview)}</div>
         </div>
         <button type="button" class="pin-btn" data-act="pin" data-id="${p.id}">${isPinned(p.id) ? 'Unpin' : 'Pin'}</button>
@@ -1728,6 +1756,8 @@ function emojiButtons(q){
 }
 function renderThread(uid){
   const p = person(uid), list = msgs[uid] || [];
+  const blocked = rel[uid] === 'blocked';
+  const blockedByMe = blocked && rowsByUid[uid] && rowsByUid[uid].blockedBy === meUid;
   const bubbles = list.map(m => {
     const mine = m.from === 'me';
     const tick = mine ? (m.pending ? '<span class="tick">○</span>' : (m.read ? '<span class="tick read">✓✓</span>' : '<span class="tick">✓</span>')) : '';
@@ -1735,35 +1765,46 @@ function renderThread(uid){
       ${m.replyTo ? `<div class="quote"><b>${m.replyTo.from === 'me' ? 'You' : esc(first(p))}</b>${esc(m.replyTo.text)}</div>` : ''}
       <div class="bubble ${mine ? 'me' : 'them'}" data-mid="${esc(m.id)}" data-text="${esc(m.text)}">${esc(m.text)}</div>
       <div class="meta">${esc(timeFull(m.at))} ${tick}</div>
-      ${!mine && !m.pending ? `<button type="button" class="reply-link" data-act="reply" data-mid="${esc(m.id)}" data-text="${esc(m.text)}">Reply</button>` : ''}
+      ${!mine && !m.pending && !blocked ? `<button type="button" class="reply-link" data-act="reply" data-mid="${esc(m.id)}" data-text="${esc(m.text)}">Reply</button>` : ''}
     </div>`;
   }).join('');
-  const empty = `<div class="thread-empty">No messages yet.<div class="quick">${openers(p).map((t, i) => `<button class="chip" data-act="opener" data-i="${i}">${esc(t)}</button>`).join('')}</div></div>`;
-  const replyBar = replyDraft
+  const empty = blocked ? '<div class="thread-empty">No messages in this chat.</div>'
+    : `<div class="thread-empty">No messages yet.<div class="quick">${openers(p).map((t, i) => `<button class="chip" data-act="opener" data-i="${i}">${esc(t)}</button>`).join('')}</div></div>`;
+  const banner = blocked
+    ? `<div class="blocked-banner">🚫 ${blockedByMe ? `You blocked ${esc(first(p))}. Messages can't be sent until you unblock.` : `${esc(first(p))} has blocked you. Messages can't be sent.`}</div>`
+    : '';
+  const replyBar = !blocked && replyDraft
     ? `<div class="reply-bar"><span>Replying to: <b>${esc(replyDraft.text.slice(0, 80))}</b></span><button class="btn quiet" data-act="cancel-reply" type="button">Cancel</button></div>`
     : '';
   const emojis = emojiButtons('');
+  const blockButton = blocked
+    ? (blockedByMe ? `<button class="btn quiet" data-act="unblock" data-id="${uid}" type="button">Unblock</button>` : '')
+    : `<button class="btn quiet danger-text" data-act="block" data-id="${uid}" type="button">Block</button>`;
+  const composer = blocked
+    ? '<div class="blocked-note">Messages are turned off while this chat is blocked.</div>'
+    : `<div class="emoji-panel" id="emoji-panel" hidden>
+        <input type="search" id="emoji-search" placeholder="Search emojis, e.g. love, food, football" autocomplete="off" aria-label="Search emojis">
+        <div class="emoji-grid" id="emoji-grid">${emojis}</div>
+      </div>
+      <form class="composer" id="composer" autocomplete="off">
+        <button type="button" class="btn quiet emo-btn" data-act="emoji-toggle" aria-label="Emoji">😊</button>
+        <input type="text" id="msg-in" placeholder="Write a message to ${esc(first(p))}" maxlength="500">
+        <button class="btn primary" type="submit">Send</button>
+      </form>`;
   return `<div class="thread-head">
       <button class="btn quiet" data-act="back">Back</button>
       <div class="avatar" style="width:38px;height:38px;font-size:13px;background:${tone(uid)};color:${toneInk(uid)}">${initials(p.name)}</div>
-      <div class="who"><button class="name" data-act="profile" data-id="${uid}">${esc(p.name)}</button>${matchBadge(p)}</div>
+      <div class="who"><button class="name" data-act="profile" data-id="${uid}">${blocked ? '🚫 ' : ''}${esc(p.name)}</button>${matchBadge(p)}</div>
       <div class="actions thread-tools">
         <button class="btn quiet" data-act="pin" data-id="${uid}" type="button">${isPinned(uid) ? 'Unpin' : 'Pin'}</button>
         <button class="btn quiet" data-act="report" data-id="${uid}" type="button">Report</button>
-        <button class="btn quiet danger-text" data-act="block" data-id="${uid}" type="button">Block</button>
+        ${blockButton}
       </div>
     </div>
+    ${banner}
     <div class="thread" id="thread">${bubbles || empty}</div>
     ${replyBar}
-    <div class="emoji-panel" id="emoji-panel" hidden>
-      <input type="search" id="emoji-search" placeholder="Search emojis, e.g. love, food, football" autocomplete="off" aria-label="Search emojis">
-      <div class="emoji-grid" id="emoji-grid">${emojis}</div>
-    </div>
-    <form class="composer" id="composer" autocomplete="off">
-      <button type="button" class="btn quiet emo-btn" data-act="emoji-toggle" aria-label="Emoji">😊</button>
-      <input type="text" id="msg-in" placeholder="Write a message to ${esc(first(p))}" maxlength="500">
-      <button class="btn primary" type="submit">Send</button>
-    </form>`;
+    ${composer}`;
 }
 
 /* ---------- My profile ---------- */
@@ -1835,7 +1876,7 @@ function renderNow(){
   const th = $('#thread'); if (th) th.scrollTop = th.scrollHeight;
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', !searching && b.dataset.tab === tab));
   $('#gclear').hidden = !searching;
-  $('#who').innerHTML = `Signed in as <b>${esc(me.name)}</b>`;
+  $('#who').innerHTML = `Signed in as <b>@${esc(me.username)}</b><button type="button" class="logout-link" data-act="signout">Log out</button>`;
   $('#top-title').innerHTML = topTitle();
   updateBadges();
   renderRail();
@@ -2519,7 +2560,7 @@ function topTitle(){
 let railFilter = 'all', railQuery = '';
 function railAll(){ return PEOPLE.filter(p => rel[p.id] === 'connected'); }
 function railConversations(){
-  let list = railAll().sort((a, b) => (isPinned(b.id) - isPinned(a.id)) || (((lastMsg(b.id) || {}).at || 0) - ((lastMsg(a.id) || {}).at || 0)));
+  let list = PEOPLE.filter(p => rel[p.id] === 'connected' || rel[p.id] === 'blocked').sort((a, b) => (isPinned(b.id) - isPinned(a.id)) || (((lastMsg(b.id) || {}).at || 0) - ((lastMsg(a.id) || {}).at || 0)));
   if (railFilter === 'unread') list = list.filter(p => unread[p.id]);
   if (railFilter === 'read') list = list.filter(p => !unread[p.id]);
   const q = railQuery.trim().toLowerCase();
@@ -2536,7 +2577,7 @@ function renderRailList(){
     const preview = n > 1 ? `${n} new messages` : (lm ? (lm.from === 'me' ? 'You: ' : '') + lm.text : 'No messages yet');
     return `<div class="rail-conv ${isUnread ? 'unread' : ''}" role="button" tabindex="0" data-act="open" data-id="${p.id}">
       <div class="avatar" style="width:36px;height:36px;font-size:12px;background:${tone(p.id)};color:${toneInk(p.id)}">${initials(p.name)}</div>
-      <div class="t"><div class="n">${esc(p.name)}</div><div class="p">${esc(preview)}</div></div>
+      <div class="t"><div class="n">${rel[p.id] === 'blocked' ? '🚫 ' : ''}${esc(p.name)}</div><div class="p">${esc(preview)}</div></div>
       <small>${esc(timeLabel(lm && lm.at))}</small>${isUnread ? '<span class="udot" aria-label="Unread"></span>' : ''}
       <button type="button" class="pin-btn" data-act="pin" data-id="${p.id}">${isPinned(p.id) ? 'Unpin' : 'Pin'}</button>
     </div>`;
@@ -2786,7 +2827,11 @@ function showProfile(uid){
   if (st === 'connected') buttons.push({label:'Send message', cls:'primary', fn:() => openChat(uid)});
   if (st === 'connected') buttons.push({label:'Remove connection', cls:'danger', fn:() => removeConnection(uid)});
   buttons.push({label:'Report', fn:() => openReport(uid)});
-  buttons.push({label:'Block', cls:'danger', fn:() => confirmBlock(uid)});
+  if (st === 'blocked'){
+    if (rowsByUid[uid] && rowsByUid[uid].blockedBy === meUid) buttons.push({label:'Unblock', cls:'primary', fn:() => unblockUser(uid)});
+  } else {
+    buttons.push({label:'Block', cls:'danger', fn:() => confirmBlock(uid)});
+  }
   buttons.push({label:'Close', fn:() => {}});
   modal(p.name, html, buttons);
 }
