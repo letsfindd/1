@@ -369,6 +369,12 @@ nav.tabs button{min-width:58px;font-size:11px;padding:6px 4px}
   nav.tabs{top:190px}
   .rail{top:190px}
 }
+.pdot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-left:8px;vertical-align:middle;flex:none}
+.pdot.on{background:#1f9d55}
+.pdot.off{background:#d93025}
+.pstatus{font-size:13px;font-weight:700;align-self:center;white-space:nowrap;margin-right:6px}
+.pstatus.on{color:#1f9d55}
+.pstatus.off{color:#d93025}
 </style>
 </head>
 <body>
@@ -547,6 +553,7 @@ nav.tabs button{min-width:58px;font-size:11px;padding:6px 4px}
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-functions-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-messaging-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-storage-compat.js"></script>
 <script>
 /* ---------- Configuration ---------- */
@@ -820,6 +827,7 @@ async function loadMe(){
   me = toMe(profSnap.exists ? profSnap.data() : null, accSnap.data());
   me.pinned = accSnap.data().pinned || [];
   me.pushOn = !!(accSnap.data().push_tokens && accSnap.data().push_tokens.length);
+  me.pushOn = !!(accSnap.data().push_tokens && accSnap.data().push_tokens.length);
 }
 async function loadSuspended(){
   const snap = await db.collection('suspensions').where('suspended', '==', true).get();
@@ -1026,10 +1034,12 @@ async function startMember(){
   await loadMe();
   await refreshAll(false);
   startMessageListeners();
+  startPresence();
   tab = profileComplete() ? 'discover' : 'me';
   openThread = null; gq = ''; $('#gq').value = '';
   showApp();
   startPolling();
+  setTimeout(maybeAskNotifications, 800);
 }
 function setAuthMode(mode){
   authMode = mode;
@@ -1095,6 +1105,8 @@ async function authSubmit(){
 async function signOutMember(){
   stopPolling();
   stopMessageListeners();
+  stopPresence();
+  if (meUid) setPresence(false);
   meUid = null;
   await auth.signOut();
   me = null; meUid = null;
@@ -1353,7 +1365,7 @@ function renderMessages(){
       return `<div class="conv ${isUnread ? 'unread' : ''}" role="button" tabindex="0" data-act="open" data-id="${p.id}">
         <div class="avatar" style="background:${tone(p.id)};color:${toneInk(p.id)}">${initials(p.name)}</div>
         <div class="conv-main">
-          <div class="conv-top"><span style="color:inherit;font-weight:600;font-size:14.5px">${rel[p.id] === 'blocked' ? '🚫 ' : ''}${esc(p.name)}</span><span>${timeLabel(lm && lm.at)}</span></div>
+          <div class="conv-top"><span style="color:inherit;font-weight:600;font-size:14.5px">${rel[p.id] === 'blocked' ? '🚫 ' : ''}${esc(p.name)}</span>${presenceDot(p.id)}<span>${timeLabel(lm && lm.at)}</span></div>
           <div class="conv-prev">${esc(preview)}</div>
         </div>
         <button type="button" class="pin-btn" data-act="pin" data-id="${p.id}">${isPinned(p.id) ? 'Unpin' : 'Pin'}</button>
@@ -1799,6 +1811,7 @@ function renderThread(uid){
       <div class="avatar" style="width:38px;height:38px;font-size:13px;background:${tone(uid)};color:${toneInk(uid)}">${initials(p.name)}</div>
       <div class="who"><button class="name" data-act="profile" data-id="${uid}">${blocked ? '🚫 ' : ''}${esc(p.name)}</button>${matchBadge(p)}</div>
       <div class="actions thread-tools">
+        ${presenceText(uid)}
         <button class="btn quiet" data-act="pin" data-id="${uid}" type="button">${isPinned(uid) ? 'Unpin' : 'Pin'}</button>
         <button class="btn quiet" data-act="report" data-id="${uid}" type="button">Report</button>
         ${blockButton}
@@ -1848,9 +1861,9 @@ function renderMe(){
     <div class="actions" style="justify-content:flex-end"><button class="btn primary" data-act="save">Save changes</button></div>
   </div>
   <div class="panel">
-    <span class="label">Blocked people</span>
-    <p class="hint" style="margin-bottom:10px">Blocked people will not appear in your lists and cannot see your profile.</p>
-    <div class="actions">${blocked.map(uid => `<button class="btn" data-act="unblock" data-id="${uid}">Unblock ${esc(first({name: nameOf(uid)}))}</button>`).join('') || '<span class="hint">No one is blocked.</span>'}</div>
+    <span class="label">Notifications</span>
+    <p class="hint" style="margin:6px 0 12px">${me.pushOn ? 'Notifications are on for this device. You will be alerted to new messages, connection requests and accepted requests.' : 'Allow notifications to be alerted about new messages, connection requests and accepted requests, even when letsfind is closed.'}</p>
+    ${me.pushOn ? '' : '<button class="btn primary" data-act="allow-notifications">Allow notifications</button>'}
   </div>
   <div class="panel">
     <span class="label">Account</span>
@@ -2528,6 +2541,97 @@ async function submitVerification(){
   } catch (e) { toast(friendly(e)); }
 }
 
+/* ---------- Notifications ---------- */
+async function allowNotifications(){
+  try {
+    if (!('Notification' in window) || !('serviceWorker' in navigator) || !firebase.messaging.isSupported()){
+      toast('Notifications are not supported in this browser. On iPhone, add letsfind to your Home Screen first.');
+      return;
+    }
+    const permission = await Notification.requestPermission();
+    if (permission !== 'granted'){ toast('Notifications were not allowed'); return; }
+    const reg = await navigator.serviceWorker.register('firebase-messaging-sw.js');
+    const token = await firebase.messaging().getToken({vapidKey: CONFIG.vapidKey, serviceWorkerRegistration: reg});
+    if (!token) throw new Error('Could not get a notification token.');
+    await db.collection('accounts').doc(meUid).update({push_tokens: firebase.firestore.FieldValue.arrayUnion(token)});
+    me.pushOn = true;
+    render();
+    toast('Notifications are on for this device');
+  } catch (e) { toast(friendly(e)); }
+}
+
+/* ---------- Ask for notification permission after sign-in ---------- */
+function maybeAskNotifications(){
+  if (!('Notification' in window) || !firebase.messaging.isSupported()) return;
+  if (Notification.permission === 'granted'){
+    if (me && !me.pushOn) allowNotifications();
+    return;
+  }
+  if (Notification.permission !== 'default') return;
+  try { if (Date.now() < Number(localStorage.getItem('lf_notif_later') || 0)) return; } catch (e) {}
+  modal('Turn on notifications', `<p>Allow notifications to be alerted when you receive a message, a connection request, or when a request is accepted, even when letsfind is closed.</p>`,
+    [{label:'Allow notifications', cls:'primary', fn:allowNotifications},
+     {label:'Not now', fn:() => { try { localStorage.setItem('lf_notif_later', String(Date.now() + 7 * 86400000)); } catch (e) {} }}]);
+}
+
+/* ---------- Presence: online and last active ---------- */
+let presMap = {}, presUnsub = null, presTimer = null, presSig = '';
+const ONLINE_WINDOW = 3 * 60 * 1000;
+function setPresence(online){
+  if (!meUid) return;
+  db.collection('presence').doc(meUid).set({online, last_seen: serverTime()}, {merge: true}).catch(() => {});
+}
+function isOnline(uid){
+  const p = presMap[uid];
+  if (!p || !p.online || !p.last_seen || !p.last_seen.toDate) return false;
+  return Date.now() - p.last_seen.toDate().getTime() < ONLINE_WINDOW;
+}
+function lastSeenOf(uid){
+  const p = presMap[uid];
+  return p && p.last_seen && p.last_seen.toDate ? p.last_seen.toDate() : null;
+}
+function presenceDot(uid){
+  return `<span class="pdot ${isOnline(uid) ? 'on' : 'off'}" aria-label="${isOnline(uid) ? 'Online' : 'Offline'}"></span>`;
+}
+function presenceText(uid){
+  if (isOnline(uid)) return '<span class="pstatus on">Online</span>';
+  const seen = lastSeenOf(uid);
+  return `<span class="pstatus off">Offline${seen ? ` · last active ${esc(timeFull(seen))}` : ''}</span>`;
+}
+function presenceSignature(){
+  return JSON.stringify(PEOPLE.filter(p => rel[p.id] === 'connected' || rel[p.id] === 'blocked').map(p => [p.id, isOnline(p.id)]));
+}
+function onPresenceChanged(){
+  const sig = presenceSignature();
+  if (sig === presSig) return;
+  presSig = sig;
+  const typing = document.activeElement && ['INPUT', 'TEXTAREA'].includes(document.activeElement.tagName);
+  if (typing || pointerBusy || tab === 'me' || !meUid){ renderRailList(); return; }
+  render();
+}
+function startPresence(){
+  stopPresence();
+  setPresence(true);
+  presTimer = setInterval(() => { if (!document.hidden) setPresence(true); }, 60 * 1000);
+  presUnsub = db.collection('presence').onSnapshot(snap => {
+    presMap = {};
+    snap.docs.forEach(d => { presMap[d.id] = d.data(); });
+    onPresenceChanged();
+  }, () => {});
+}
+function stopPresence(){
+  if (presTimer) clearInterval(presTimer);
+  presTimer = null;
+  if (presUnsub) presUnsub();
+  presUnsub = null;
+  presMap = {}; presSig = '';
+}
+document.addEventListener('visibilitychange', () => {
+  if (!meUid) return;
+  setPresence(!document.hidden);
+});
+window.addEventListener('pagehide', () => { if (meUid) setPresence(false); });
+
 /* ---------- Pinned chats ---------- */
 function isPinned(uid){ return ((me && me.pinned) || []).includes(uid); }
 async function togglePin(uid){
@@ -2580,7 +2684,7 @@ function renderRailList(){
     const preview = n > 1 ? `${n} new messages` : (lm ? (lm.from === 'me' ? 'You: ' : '') + lm.text : 'No messages yet');
     return `<div class="rail-conv ${isUnread ? 'unread' : ''}" role="button" tabindex="0" data-act="open" data-id="${p.id}">
       <div class="avatar" style="width:36px;height:36px;font-size:12px;background:${tone(p.id)};color:${toneInk(p.id)}">${initials(p.name)}</div>
-      <div class="t"><div class="n">${rel[p.id] === 'blocked' ? '🚫 ' : ''}${esc(p.name)}</div><div class="p">${esc(preview)}</div></div>
+      <div class="t"><div class="n">${rel[p.id] === 'blocked' ? '🚫 ' : ''}${esc(p.name)}${presenceDot(p.id)}</div><div class="p">${esc(preview)}</div></div>
       <small>${esc(timeLabel(lm && lm.at))}</small>${isUnread ? '<span class="udot" aria-label="Unread"></span>' : ''}
       <button type="button" class="pin-btn" data-act="pin" data-id="${p.id}">${isPinned(p.id) ? 'Unpin' : 'Pin'}</button>
     </div>`;
@@ -2609,6 +2713,7 @@ function renderRail(){
       <div class="rail-item"><span>Connections</span><button class="btn quiet" data-goto="connections">${all.length}</button></div>
       <div class="rail-item"><span>Matches for you</span><button class="btn quiet" data-goto="matches">${matches}</button></div>
       <div class="rail-item"><span>Profile</span>${profileComplete() ? '<span class="tag shared">Complete</span>' : '<button class="btn quiet" data-goto="me">Finish</button>'}</div>
+      <div class="rail-item"><span>Notifications</span>${me.pushOn ? '<span class="tag shared">On</span>' : '<button class="btn quiet" data-act="allow-notifications">Allow</button>'}</div>
       <div class="rail-item"><span>Location</span>${hasLocation() ? '<span class="tag shared">On</span>' : '<button class="btn quiet" data-goto="discover">Allow</button>'}</div>
     </div>
     <div class="rail-card">
@@ -2765,6 +2870,7 @@ document.addEventListener('click', e => {
   else if (act === 'allow-location') requestLocation();
   else if (act === 'cancel-reply'){ replyDraft = null; render(); }
   else if (act === 'pin') togglePin(id);
+  else if (act === 'allow-notifications') allowNotifications();
   else if (act === 'reply') startReply(a.dataset.mid, a.dataset.text, 'them');
   else if (act === 'emoji-toggle'){ const pn = $('#emoji-panel'); if (pn) pn.hidden = !pn.hidden; }
   else if (act === 'report') openReport(id);
