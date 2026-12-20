@@ -305,6 +305,23 @@ nav.tabs button{min-width:58px;font-size:11px;padding:6px 4px}
 .top-title small{display:block;color:rgba(255,255,255,.75);font-size:12.5px;font-weight:400}
 .hello{display:none}
 @media (max-width:639px){.top-title small{display:none}}
+.msg-wrap{display:flex;flex-direction:column;max-width:80%}
+.msg-wrap.me{align-self:flex-end;align-items:flex-end}
+.msg-wrap.them{align-self:flex-start;align-items:flex-start}
+.msg-wrap .bubble{max-width:100%}
+.meta{font-size:11px;color:var(--text-muted);margin:3px 4px 0;white-space:nowrap}
+.tick{margin-left:4px;font-weight:700;color:var(--text-muted)}
+.tick.read{color:#1d9bf0}
+.quote{background:rgba(0,0,0,.06);border-left:3px solid var(--green);border-radius:8px;padding:6px 9px;margin-bottom:4px;font-size:12.5px;color:var(--text-mid);max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.quote b{display:block;font-size:11.5px;color:var(--green)}
+.bubble{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.reply-bar{display:flex;justify-content:space-between;align-items:center;gap:10px;background:var(--gold-pale);border:1px solid rgba(252,209,22,.6);padding:8px 12px;font-size:13px;margin-top:8px;border-radius:10px}
+.emoji-panel{display:grid;grid-template-columns:repeat(9,1fr);gap:4px;background:#fff;border:1px solid var(--border);border-radius:12px;padding:8px;margin-top:8px}
+.emo{background:none;border:0;font-size:20px;padding:4px;cursor:pointer;border-radius:8px}
+.emo:hover{background:var(--warm-gray)}
+.emo-btn{font-size:20px;padding:6px 10px}
+.thread-tools{margin-left:auto}
+.danger-text{color:var(--red)!important}
 </style>
 </head>
 <body>
@@ -546,7 +563,7 @@ let rowsByUid = {};         // uid -> connection row {id, from, to, status, bloc
 let msgs = {};              // uid -> [{id, from:'me'|'them', text, at, read}]
 let unread = {};            // uid -> true
 let suspendedIds = new Set();
-let filters = {scope:'all', gender:'all', ageMin:18, ageMax:45, maxKm:500, name:'', interest:''};
+let filters = {scope:'all', gender:'all', ageMin:18, ageMax:45, maxKm:500, name:'', interest:'', region:'', town:'', sort:'nearest'};
 let tab = 'discover', gq = '', openThread = null;
 let modalFns = [], picker = null, authMode = 'signin', pollTimer = null;
 let adminQuery = '';
@@ -619,8 +636,16 @@ function filterPass(p){
   return true;
 }
 function discoverPass(p){
+  const town = (filters.town || '').trim().toLowerCase();
   return filterPass(p) && matchesName(p, filters.name)
-    && (!filters.interest || p.interests.some(i => sameWord(i, filters.interest)));
+    && (!filters.interest || p.interests.some(i => sameWord(i, filters.interest)))
+    && (!filters.region || p.region === filters.region)
+    && (!town || (p.city || '').toLowerCase().includes(town));
+}
+function discoverSort(a, b){
+  if (filters.sort === 'match') return score(b) - score(a);
+  if (filters.sort === 'name') return a.name.localeCompare(b.name);
+  return (a.km == null) - (b.km == null) || (a.km || 0) - (b.km || 0);
 }
 const person = id => PEOPLE.find(p => p.id === id);
 const nameOf = uid => { const p = person(uid); return p ? p.name : 'Member'; };
@@ -783,7 +808,8 @@ async function loadMessages(){
   list.forEach(r => {
     const other = r.sender_id === meUid ? r.recipient_id : r.sender_id;
     const from = r.sender_id === meUid ? 'me' : 'them';
-    (msgs[other] = msgs[other] || []).push({id: r.id, from, text: r.text, at: tsOf(r), read: !!r.is_read});
+    (msgs[other] = msgs[other] || []).push({id: r.id, from, text: r.text, at: tsOf(r), read: !!r.is_read,
+      replyTo: r.reply_to || null});
     if (from === 'them' && !r.is_read) unread[other] = true;
   });
 }
@@ -796,7 +822,7 @@ async function refreshAll(doRender = true){
     await loadPeople();
     await loadConnections();
     await loadMessages();
-  } catch (e) { toast(friendly(e)); }
+  } catch (e) { if (auth.currentUser) toast(friendly(e)); }
   try { await loadNotices(); } catch (e) { notices = []; }
   if (doRender) render(); else { updateBadges(); renderRailList(); }
 }
@@ -826,13 +852,50 @@ function blockUser(uid){
 function unblockUser(uid){
   return run(() => db.collection('connections').doc(pairOf(meUid, uid)).delete(), 'Unblocked');
 }
+let replyDraft = null;
+function unreadCountOf(uid){ return (msgs[uid] || []).filter(m => m.from === 'them' && !m.read).length; }
+function timeFull(at){
+  if (!at) return 'Sending…';
+  const d = new Date(at), now = new Date();
+  const t = d.toLocaleTimeString(undefined, {hour: '2-digit', minute: '2-digit'});
+  return d.toDateString() === now.toDateString() ? t : d.toLocaleDateString(undefined, {month: 'short', day: 'numeric'}) + ' ' + t;
+}
 function sendMessage(uid, text){
   text = (text || '').trim();
   if (!uid || !text || rel[uid] !== 'connected') return;
-  return run(() => db.collection('messages').add({
-    sender_id: meUid, recipient_id: uid, text: text.slice(0, 500), is_read: false, created_at: serverTime()
-  }));
+  const reply = replyDraft ? {id: replyDraft.id, text: replyDraft.text.slice(0, 120), from: replyDraft.from} : null;
+  replyDraft = null;
+  const tmpId = 'tmp-' + Date.now();
+  const body = text.slice(0, 500);
+  (msgs[uid] = msgs[uid] || []).push({id: tmpId, from: 'me', text: body, at: Date.now(), read: false, pending: true, replyTo: reply});
+  render();
+  const data = {sender_id: meUid, recipient_id: uid, text: body, is_read: false, created_at: serverTime()};
+  if (reply) data.reply_to = reply;
+  db.collection('messages').add(data)
+    .then(() => refreshAll())
+    .catch(e => {
+      msgs[uid] = (msgs[uid] || []).filter(m => m.id !== tmpId);
+      render();
+      toast(friendly(e));
+    });
 }
+function startReply(mid, text, from){
+  replyDraft = {id: mid, text, from};
+  render();
+  const i = $('#msg-in'); i && i.focus();
+}
+let pressTimer = null;
+document.addEventListener('pointerdown', e => {
+  const b = e.target.closest('.bubble[data-mid]');
+  if (!b || b.dataset.mid.startsWith('tmp-')) return;
+  pressTimer = setTimeout(() => {
+    pressTimer = null;
+    startReply(b.dataset.mid, b.dataset.text, b.classList.contains('me') ? 'me' : 'them');
+  }, 450);
+});
+['pointerup', 'pointerleave', 'pointercancel', 'pointermove'].forEach(ev =>
+  document.addEventListener(ev, () => { clearTimeout(pressTimer); pressTimer = null; }));
+document.addEventListener('contextmenu', e => { if (e.target.closest('.bubble[data-mid]')) e.preventDefault(); });
 async function markRead(uid){
   const todo = (msgs[uid] || []).filter(m => m.from === 'them' && !m.read);
   if (!todo.length) return;
@@ -886,7 +949,7 @@ async function startMember(){
   if (!user){ showLogin(); return; }
   meUid = user.uid;
   const {acc, sus} = await accountState();
-  if (!acc){ await auth.signOut(); meUid = null; showLogin('Account not found. Contact the administrator.'); return; }
+  if (!acc){ await auth.signOut(); meUid = null; showLogin(); return; }
   if (acc.deactivated_at){
     const deadline = new Date(acc.deactivated_at.toDate().getTime() + 7 * DAY);
     if (new Date() < deadline){ showDeactivated(deadline); return; }
@@ -965,6 +1028,7 @@ async function authSubmit(){
 }
 async function signOutMember(){
   stopPolling();
+  meUid = null;
   await auth.signOut();
   me = null; meUid = null;
   PEOPLE = []; rel = {}; rowsByUid = {}; msgs = {}; unread = {};
@@ -1117,6 +1181,24 @@ function filtersInner(){
         </div>
       </div>
     </div>
+    <div class="row">
+      <div class="field">
+        <label class="label" for="f-region">Region</label>
+        <select id="f-region" data-f="region"><option value="">All regions</option>${GH_REGIONS.map(r => `<option value="${r}" ${filters.region===r?'selected':''}>${r}</option>`).join('')}</select>
+      </div>
+      <div class="field">
+        <label class="label" for="f-town">Town / city</label>
+        <input type="text" id="f-town" data-f="town" value="${esc(filters.town)}" placeholder="Search a town" autocomplete="off">
+      </div>
+      <div class="field">
+        <label class="label" for="f-sort">Sort by</label>
+        <select id="f-sort" data-f="sort">
+          <option value="nearest" ${filters.sort==='nearest'?'selected':''}>Nearest first</option>
+          <option value="match" ${filters.sort==='match'?'selected':''}>Best match</option>
+          <option value="name" ${filters.sort==='name'?'selected':''}>Name (A to Z)</option>
+        </select>
+      </div>
+    </div>
     <div class="field">
       <label class="label" for="f-interest">Interest</label>
       <select id="f-interest" data-f="interest"><option value="">Any interest</option>${ALL_INTERESTS.map(i => `<option value="${i}" ${filters.interest===i?'selected':''}>${i}</option>`).join('')}</select>
@@ -1136,13 +1218,12 @@ function renderDiscover(){
       </div>
       ${filtersInner()}
     </div>
-    <p class="hint" id="dcount" style="margin-bottom:12px"></p>
+    <div class="actions" style="justify-content:space-between;margin-bottom:12px"><p class="hint" id="dcount" style="margin:0"></p><div class="actions" style="margin:0"><button class="btn primary" data-act="search-people" type="button">Search</button><button class="btn quiet" data-act="clear-filters" type="button">Clear all filters</button></div></div>
     <div class="grid" id="dresults"></div>`;
 }
 function updateDiscoverResults(){
-  const list = PEOPLE.filter(p => discoverPass(p) && rel[p.id] !== 'connected')
-    .sort((a,b) => (a.km == null) - (b.km == null) || (a.km || 0) - (b.km || 0));
-  $('#dresults').innerHTML = list.map(card).join('') || '<div class="empty">No one matches these filters yet. Try a different name, a wider age range or distance.</div>';
+  const list = PEOPLE.filter(p => discoverPass(p) && rel[p.id] !== 'connected').sort(discoverSort);
+  $('#dresults').innerHTML = list.map(card).join('') || '<div class="empty">No one matches these filters yet. Try different filters, then tap Search.</div>';
   $('#dcount').textContent = `${list.length} ${list.length === 1 ? 'person' : 'people'} found.`;
   updateBadges();
 }
@@ -1202,7 +1283,8 @@ function renderMessages(){
   } else {
     body = conv.map(p => {
       const lm = lastMsg(p.id);
-      const preview = lm ? (lm.from === 'me' ? 'You: ' : '') + lm.text : 'No messages yet. Say hello.';
+      const n = unreadCountOf(p.id);
+      const preview = n > 1 ? `${n} new messages` : (lm ? (lm.from === 'me' ? 'You: ' : '') + lm.text : 'No messages yet. Say hello.');
       const isUnread = !!unread[p.id];
       return `<button class="conv ${isUnread ? 'unread' : ''}" data-act="open" data-id="${p.id}">
         <div class="avatar" style="background:${tone(p.id)};color:${toneInk(p.id)}">${initials(p.name)}</div>
@@ -1218,15 +1300,34 @@ function renderMessages(){
 }
 function renderThread(uid){
   const p = person(uid), list = msgs[uid] || [];
-  const bubbles = list.map(m => `<div class="bubble ${m.from === 'me' ? 'me' : 'them'}">${esc(m.text)}</div>`).join('');
-  const empty = `<div class="thread-empty">No messages yet.<div class="quick">${openers(p).map((t,i) => `<button class="chip" data-act="opener" data-i="${i}">${esc(t)}</button>`).join('')}</div></div>`;
+  const bubbles = list.map(m => {
+    const mine = m.from === 'me';
+    const tick = mine ? (m.pending ? '<span class="tick">○</span>' : (m.read ? '<span class="tick read">✓✓</span>' : '<span class="tick">✓</span>')) : '';
+    return `<div class="msg-wrap ${mine ? 'me' : 'them'}">
+      ${m.replyTo ? `<div class="quote"><b>${m.replyTo.from === 'me' ? 'You' : esc(first(p))}</b>${esc(m.replyTo.text)}</div>` : ''}
+      <div class="bubble ${mine ? 'me' : 'them'}" data-mid="${esc(m.id)}" data-text="${esc(m.text)}">${esc(m.text)}</div>
+      <div class="meta">${esc(timeFull(m.at))} ${tick}</div>
+    </div>`;
+  }).join('');
+  const empty = `<div class="thread-empty">No messages yet.<div class="quick">${openers(p).map((t, i) => `<button class="chip" data-act="opener" data-i="${i}">${esc(t)}</button>`).join('')}</div></div>`;
+  const replyBar = replyDraft
+    ? `<div class="reply-bar"><span>Replying to: <b>${esc(replyDraft.text.slice(0, 80))}</b></span><button class="btn quiet" data-act="cancel-reply" type="button">Cancel</button></div>`
+    : '';
+  const emojis = EMOJIS.map(e => `<button type="button" class="emo" data-emoji="${e}">${e}</button>`).join('');
   return `<div class="thread-head">
       <button class="btn quiet" data-act="back">Back</button>
       <div class="avatar" style="width:38px;height:38px;font-size:13px;background:${tone(uid)};color:${toneInk(uid)}">${initials(p.name)}</div>
       <div class="who"><button class="name" data-act="profile" data-id="${uid}">${esc(p.name)}</button>${matchBadge(p)}</div>
+      <div class="actions thread-tools">
+        <button class="btn quiet" data-act="report" data-id="${uid}" type="button">Report</button>
+        <button class="btn quiet danger-text" data-act="block" data-id="${uid}" type="button">Block</button>
+      </div>
     </div>
     <div class="thread" id="thread">${bubbles || empty}</div>
+    ${replyBar}
+    <div class="emoji-panel" id="emoji-panel" hidden>${emojis}</div>
     <form class="composer" id="composer" autocomplete="off">
+      <button type="button" class="btn quiet emo-btn" data-act="emoji-toggle" aria-label="Emoji">😊</button>
       <input type="text" id="msg-in" placeholder="Write a message to ${esc(first(p))}" maxlength="500">
       <button class="btn primary" type="submit">Send</button>
     </form>`;
@@ -1902,6 +2003,13 @@ async function submitVerification(){
   } catch (e) { toast(friendly(e)); }
 }
 
+/* ---------- Discover search ---------- */
+async function searchPeople(){
+  toast('Searching…');
+  try { await loadPeople(); } catch (e) { toast(friendly(e)); }
+  updateDiscoverResults();
+}
+
 /* ---------- Top bar greeting ---------- */
 function topTitle(){
   const h = new Date().getHours();
@@ -1929,7 +2037,8 @@ function renderRailList(){
   el.innerHTML = railConversations().map(p => {
     const lm = lastMsg(p.id);
     const isUnread = !!unread[p.id];
-    const preview = lm ? (lm.from === 'me' ? 'You: ' : '') + lm.text : 'No messages yet';
+    const n = unreadCountOf(p.id);
+    const preview = n > 1 ? `${n} new messages` : (lm ? (lm.from === 'me' ? 'You: ' : '') + lm.text : 'No messages yet');
     return `<button class="rail-conv ${isUnread ? 'unread' : ''}" data-act="open" data-id="${p.id}">
       <div class="avatar" style="width:36px;height:36px;font-size:12px;background:${tone(p.id)};color:${toneInk(p.id)}">${initials(p.name)}</div>
       <div class="t"><div class="n">${esc(p.name)}</div><div class="p">${esc(preview)}</div></div>
@@ -2074,6 +2183,8 @@ document.addEventListener('click', e => {
   const sc = e.target.closest('[data-scope]');
   if (sc){ filters.scope = sc.dataset.scope; render(); return; }
 
+  const em = e.target.closest('[data-emoji]');
+  if (em){ const inp = $('#msg-in'); if (inp){ inp.value += em.dataset.emoji; inp.focus(); } return; }
   const a = e.target.closest('[data-act]');
   if (!a) return;
   const id = a.dataset.id, act = a.dataset.act;
@@ -2103,6 +2214,15 @@ document.addEventListener('click', e => {
     render();
   }
   else if (act === 'allow-location') requestLocation();
+  else if (act === 'cancel-reply'){ replyDraft = null; render(); }
+  else if (act === 'emoji-toggle'){ const pn = $('#emoji-panel'); if (pn) pn.hidden = !pn.hidden; }
+  else if (act === 'report') openReport(id);
+  else if (act === 'block') confirmBlock(id);
+  else if (act === 'search-people') searchPeople();
+  else if (act === 'clear-filters'){
+    Object.assign(filters, {scope:'all', gender:'all', ageMin:18, ageMax:45, maxKm:500, name:'', interest:'', region:'', town:'', sort:'nearest'});
+    render();
+  }
   else if (act === 'submit-verify') submitVerification();
   else if (act === 'save') saveMe();
 });
@@ -2183,6 +2303,7 @@ document.addEventListener('input', e => {
   const f = el.dataset.f;
   if (!f) return;
   if (f === 'name'){ filters.name = el.value; updateDiscoverResults(); return; }
+  if (f === 'town'){ filters.town = el.value; updateDiscoverResults(); return; }
   if (f === 'maxKm'){
     filters.maxKm = +el.value;
     $('#dist-label').textContent = `Maximum distance: ${filters.maxKm >= 500 ? 'no limit' : filters.maxKm + ' km'}`;
@@ -2194,6 +2315,8 @@ document.addEventListener('input', e => {
 document.addEventListener('change', e => {
   if (e.target.dataset.f === 'gender'){ filters.gender = e.target.value; render(); }
   if (e.target.dataset.f === 'interest'){ filters.interest = e.target.value; render(); }
+  if (e.target.dataset.f === 'region'){ filters.region = e.target.value; render(); }
+  if (e.target.dataset.f === 'sort'){ filters.sort = e.target.value; render(); }
 });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal(); });
 document.addEventListener('click', e => {
