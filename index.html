@@ -886,6 +886,7 @@ function startReply(mid, text, from){
 }
 let pressTimer = null;
 document.addEventListener('pointerdown', e => {
+  pointerBusy = true;
   const b = e.target.closest('.bubble[data-mid]');
   if (!b || b.dataset.mid.startsWith('tmp-')) return;
   pressTimer = setTimeout(() => {
@@ -894,7 +895,7 @@ document.addEventListener('pointerdown', e => {
   }, 450);
 });
 ['pointerup', 'pointerleave', 'pointercancel', 'pointermove'].forEach(ev =>
-  document.addEventListener(ev, () => { clearTimeout(pressTimer); pressTimer = null; }));
+  document.addEventListener(ev, () => { clearTimeout(pressTimer); pressTimer = null; setTimeout(() => { pointerBusy = false; }, 350); }));
 document.addEventListener('contextmenu', e => { if (e.target.closest('.bubble[data-mid]')) e.preventDefault(); });
 async function markRead(uid){
   const todo = (msgs[uid] || []).filter(m => m.from === 'them' && !m.read);
@@ -912,6 +913,7 @@ async function markRead(uid){
 }
 function openChat(uid){
   if (rel[uid] !== 'connected') return;
+  if (!person(uid)){ toast('This member’s profile is not available right now.'); return; }
   tab = 'messages'; openThread = uid;
   gq = ''; $('#gq').value = '';
   render();
@@ -1413,13 +1415,25 @@ function render(){
   renderNow();
   window.scrollTo(0, y);
 }
+function dataSignature(){
+  return JSON.stringify([
+    Object.keys(msgs).sort().map(k => [k, msgs[k].length, (msgs[k][msgs[k].length - 1] || {}).id]),
+    Object.keys(rel).sort().map(k => k + rel[k]),
+    PEOPLE.map(p => p.id).join(','),
+    Object.keys(unread).sort(),
+    notices.length
+  ]);
+}
+let pointerBusy = false;
 function startPolling(){
   stopPolling();
-  pollTimer = setInterval(() => {
+  pollTimer = setInterval(async () => {
     if (!meUid || $('#shell').hidden || !$('#modal').hidden) return;
     const a = document.activeElement;
-    const typing = a && ['INPUT','TEXTAREA','SELECT'].includes(a.tagName);
-    refreshAll(!typing && tab !== 'me');
+    const typing = a && ['INPUT', 'TEXTAREA', 'SELECT'].includes(a.tagName);
+    const before = dataSignature();
+    await refreshAll(false);
+    if (!typing && !pointerBusy && tab !== 'me' && dataSignature() !== before) render();
   }, 15000);
 }
 function stopPolling(){ if (pollTimer) clearInterval(pollTimer); pollTimer = null; }
