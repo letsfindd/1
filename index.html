@@ -375,6 +375,12 @@ nav.tabs button{min-width:58px;font-size:11px;padding:6px 4px}
 .pstatus{font-size:13px;font-weight:700;align-self:center;white-space:nowrap;margin-right:6px}
 .pstatus.on{color:#1f9d55}
 .pstatus.off{color:#d93025}
+.rec-bar{display:flex;align-items:center;gap:10px;background:#fff;border:1px solid var(--border);border-top:0;border-radius:0 0 var(--radius) var(--radius);padding:12px;flex-wrap:wrap}
+.rec-dot{width:12px;height:12px;border-radius:50%;background:var(--red);animation:recpulse 1s infinite;flex:none}
+@keyframes recpulse{0%,100%{opacity:1}50%{opacity:.3}}
+.rec-time{font-weight:700;font-variant-numeric:tabular-nums;color:var(--red)}
+.rec-hint{flex:1;font-size:13px;color:var(--text-muted);min-width:0}
+.voice-player{width:230px;max-width:100%;display:block}
 </style>
 </head>
 <body>
@@ -861,8 +867,8 @@ async function loadMessages(){
   list.forEach(r => {
     const other = r.sender_id === meUid ? r.recipient_id : r.sender_id;
     const from = r.sender_id === meUid ? 'me' : 'them';
-    (msgs[other] = msgs[other] || []).push({id: r.id, from, text: r.text, at: tsOf(r), read: !!r.is_read,
-      replyTo: r.reply_to || null});
+    (msgs[other] = msgs[other] || []).push({id: r.id, from, text: r.text || '', at: tsOf(r), read: !!r.is_read,
+      replyTo: r.reply_to || null, audio: r.audio || null, secs: r.audio_secs || 0});
     if (from === 'them' && !r.is_read) unread[other] = true;
   });
 }
@@ -1354,7 +1360,7 @@ function renderMessages(){
     body = conv.map(p => {
       const lm = lastMsg(p.id);
       const n = unreadCountOf(p.id);
-      const preview = rel[p.id] === 'blocked' ? 'Chat blocked' : (n > 1 ? `${n} new messages` : (lm ? (lm.from === 'me' ? 'You: ' : '') + lm.text : 'No messages yet. Say hello.'));
+      const preview = rel[p.id] === 'blocked' ? 'Chat blocked' : (n > 1 ? `${n} new messages` : (lm ? (lm.from === 'me' ? 'You: ' : '') + (lm.text || '🎤 Voice note') : 'No messages yet. Say hello.'));
       const isUnread = !!unread[p.id];
       return `<div class="conv ${isUnread ? 'unread' : ''}" role="button" tabindex="0" data-act="open" data-id="${p.id}">
         <div class="avatar" style="background:${tone(p.id)};color:${toneInk(p.id)}">${initials(p.name)}</div>
@@ -1772,7 +1778,7 @@ function renderThread(uid){
     const tick = mine ? (m.pending ? '<span class="tick">○</span>' : (m.read ? '<span class="tick read">✓✓</span>' : '<span class="tick">✓</span>')) : '';
     return `<div class="msg-wrap ${mine ? 'me' : 'them'}">
       ${m.replyTo ? `<div class="quote"><b>${m.replyTo.from === 'me' ? 'You' : esc(first(p))}</b>${esc(m.replyTo.text)}</div>` : ''}
-      <div class="bubble ${mine ? 'me' : 'them'}" data-mid="${esc(m.id)}" data-text="${esc(m.text)}">${esc(m.text)}</div>
+      <div class="bubble ${mine ? 'me' : 'them'}" data-mid="${esc(m.id)}" data-text="${esc(m.text || '🎤 Voice note')}">${m.audio ? `<audio class="voice-player" controls preload="metadata" src="${m.audio}"></audio>` : ''}${m.text ? esc(m.text) : ''}</div>
       <div class="meta">${esc(timeFull(m.at))} ${tick}</div>
       ${!mine && !m.pending && !blocked ? `<button type="button" class="reply-link" data-act="reply" data-mid="${esc(m.id)}" data-text="${esc(m.text)}">Reply</button>` : ''}
     </div>`;
@@ -1791,12 +1797,13 @@ function renderThread(uid){
     : `<button class="btn quiet danger-text" data-act="block" data-id="${uid}" type="button">Block</button>`;
   const composer = blocked
     ? '<div class="blocked-note">Messages are turned off while this chat is blocked.</div>'
-    : `<div class="emoji-panel" id="emoji-panel" hidden>
+    : recState && recState.uid === uid ? recBarHtml() : `<div class="emoji-panel" id="emoji-panel" hidden>
         <input type="search" id="emoji-search" placeholder="Search emojis, e.g. love, food, football" autocomplete="off" aria-label="Search emojis">
         <div class="emoji-grid" id="emoji-grid">${emojis}</div>
       </div>
       <form class="composer" id="composer" autocomplete="off">
         <button type="button" class="btn quiet emo-btn" data-act="emoji-toggle" aria-label="Emoji">😊</button>
+        <button type="button" class="btn quiet emo-btn" data-act="voice-start" aria-label="Record voice note">🎤</button>
         <input type="text" id="msg-in" placeholder="Write a message to ${esc(first(p))}" maxlength="500">
         <button class="btn primary" type="submit">Send</button>
       </form>`;
@@ -2588,6 +2595,82 @@ document.addEventListener('visibilitychange', () => {
 });
 window.addEventListener('pagehide', () => { if (meUid) setPresence(false); });
 
+/* ---------- Voice notes ---------- */
+let recState = null;
+const VOICE_MAX_MS = 30000;
+const VOICE_MAX_CHARS = 300000;
+function fmtSecs(n){ return Math.floor(n / 60) + ':' + String(n % 60).padStart(2, '0'); }
+function pickAudioType(){
+  const types = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4'];
+  return types.find(t => window.MediaRecorder && MediaRecorder.isTypeSupported(t)) || '';
+}
+function blobToDataUrl(blob){
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(r.result);
+    r.onerror = reject;
+    r.readAsDataURL(blob);
+  });
+}
+async function startVoice(uid){
+  if (!uid || rel[uid] !== 'connected') return;
+  if (!navigator.mediaDevices || !window.MediaRecorder){ toast('Voice notes are not supported in this browser.'); return; }
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({audio: true}); }
+  catch (e) { toast('Allow microphone access to record voice notes.'); return; }
+  const type = pickAudioType();
+  const rec = new MediaRecorder(stream, type ? {mimeType: type, audioBitsPerSecond: 16000} : {audioBitsPerSecond: 16000});
+  const chunks = [];
+  rec.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
+  recState = {uid, rec, chunks, stream, started: Date.now(), timer: null, mime: rec.mimeType || type || 'audio/webm'};
+  rec.start();
+  recState.timer = setInterval(() => {
+    if (!recState) return;
+    const el = $('#rec-time');
+    if (el) el.textContent = fmtSecs(Math.floor((Date.now() - recState.started) / 1000));
+    if (Date.now() - recState.started >= VOICE_MAX_MS) stopVoice('send');
+  }, 250);
+  render();
+}
+function stopVoice(mode){
+  const st = recState;
+  if (!st) return;
+  recState = null;
+  clearInterval(st.timer);
+  st.rec.onstop = async () => {
+    st.stream.getTracks().forEach(t => t.stop());
+    if (mode !== 'send'){ render(); return; }
+    const secs = Math.max(1, Math.round((Date.now() - st.started) / 1000));
+    try {
+      const audio = await blobToDataUrl(new Blob(st.chunks, {type: st.mime}));
+      if (audio.length > VOICE_MAX_CHARS){ toast('That voice note is too long. Keep it under 30 seconds.'); render(); return; }
+      sendVoice(st.uid, audio, secs);
+    } catch (e) { toast(friendly(e)); render(); }
+  };
+  if (st.rec.state !== 'inactive') st.rec.stop(); else st.rec.onstop();
+  render();
+}
+function recBarHtml(){
+  const elapsed = recState ? fmtSecs(Math.floor((Date.now() - recState.started) / 1000)) : '0:00';
+  return `<div class="rec-bar"><span class="rec-dot"></span><span class="rec-time" id="rec-time">${elapsed}</span>
+    <span class="rec-hint">Recording voice note (30 seconds max)</span>
+    <button class="btn quiet" data-act="voice-cancel" type="button">Cancel</button>
+    <button class="btn primary" data-act="voice-send" type="button">Send</button></div>`;
+}
+function sendVoice(uid, audio, secs){
+  if (!uid || rel[uid] !== 'connected') return;
+  const tmpId = 'tmp-' + Date.now();
+  (msgs[uid] = msgs[uid] || []).push({id: tmpId, from: 'me', text: '', audio, secs, at: Date.now(), read: false, pending: true, replyTo: null});
+  render();
+  db.collection('messages').add({
+    sender_id: meUid, recipient_id: uid, text: '', audio, audio_secs: secs, is_read: false, created_at: serverTime()
+  }).catch(e => {
+    msgs[uid] = (msgs[uid] || []).filter(m => m.id !== tmpId);
+    render();
+    toast(friendly(e));
+  });
+}
+
 /* ---------- Pinned chats ---------- */
 function isPinned(uid){ return ((me && me.pinned) || []).includes(uid); }
 async function togglePin(uid){
@@ -2637,7 +2720,7 @@ function renderRailList(){
     const lm = lastMsg(p.id);
     const isUnread = !!unread[p.id];
     const n = unreadCountOf(p.id);
-    const preview = n > 1 ? `${n} new messages` : (lm ? (lm.from === 'me' ? 'You: ' : '') + lm.text : 'No messages yet');
+    const preview = n > 1 ? `${n} new messages` : (lm ? (lm.from === 'me' ? 'You: ' : '') + (lm.text || '🎤 Voice note') : 'No messages yet');
     return `<div class="rail-conv ${isUnread ? 'unread' : ''}" role="button" tabindex="0" data-act="open" data-id="${p.id}">
       <div class="avatar" style="width:36px;height:36px;font-size:12px;background:${tone(p.id)};color:${toneInk(p.id)}">${initials(p.name)}</div>
       <div class="t"><div class="n">${rel[p.id] === 'blocked' ? '🚫 ' : ''}${esc(p.name)}${presenceDot(p.id)}</div><div class="p">${esc(preview)}</div></div>
@@ -2803,7 +2886,7 @@ document.addEventListener('click', e => {
   else if (act === 'cancel') cancelRequest(id);
   else if (act === 'profile') showProfile(id);
   else if (act === 'msg' || act === 'open') openChat(id);
-  else if (act === 'back'){ openThread = null; render(); }
+  else if (act === 'back'){ if (recState) stopVoice('cancel'); openThread = null; render(); }
   else if (act === 'opener') sendMessage(openThread, openers(person(openThread))[+a.dataset.i]);
   else if (act === 'unblock') unblockUser(id);
   else if (act === 'goto-profile'){ tab = 'me'; render(); window.scrollTo(0,0); }
@@ -2825,6 +2908,9 @@ document.addEventListener('click', e => {
   else if (act === 'allow-location') requestLocation();
   else if (act === 'cancel-reply'){ replyDraft = null; render(); }
   else if (act === 'pin') togglePin(id);
+  else if (act === 'voice-start') startVoice(openThread);
+  else if (act === 'voice-cancel') stopVoice('cancel');
+  else if (act === 'voice-send') stopVoice('send');
   else if (act === 'reply') startReply(a.dataset.mid, a.dataset.text, 'them');
   else if (act === 'emoji-toggle'){ const pn = $('#emoji-panel'); if (pn) pn.hidden = !pn.hidden; }
   else if (act === 'report') openReport(id);
