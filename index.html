@@ -520,7 +520,9 @@ const CONFIG = {
 // Show any hidden problem on the sign-in screen, so it can be read on a phone
 function showFatal(msg){
   const el = document.getElementById('auth-err');
-  if (el) el.textContent = 'Problem: ' + msg;
+  const text = 'Problem: ' + msg;
+  if (el && !document.getElementById('login').hidden) { el.textContent = text; return; }
+  if (typeof toast === 'function') toast(text);
 }
 window.addEventListener('error', e => showFatal(e.message || 'script error'));
 window.addEventListener('unhandledrejection', e => showFatal((e.reason && e.reason.message) || String(e.reason)));
@@ -1288,18 +1290,19 @@ function renderMessages(){
       const n = unreadCountOf(p.id);
       const preview = n > 1 ? `${n} new messages` : (lm ? (lm.from === 'me' ? 'You: ' : '') + lm.text : 'No messages yet. Say hello.');
       const isUnread = !!unread[p.id];
-      return `<button class="conv ${isUnread ? 'unread' : ''}" data-act="open" data-id="${p.id}">
+      return `<div class="conv ${isUnread ? 'unread' : ''}" role="button" tabindex="0" data-act="open" data-id="${p.id}">
         <div class="avatar" style="background:${tone(p.id)};color:${toneInk(p.id)}">${initials(p.name)}</div>
         <div class="conv-main">
           <div class="conv-top"><span style="color:inherit;font-weight:600;font-size:14.5px">${esc(p.name)}</span><span>${timeLabel(lm && lm.at)}</span></div>
           <div class="conv-prev">${esc(preview)}</div>
         </div>
         ${isUnread ? '<span class="udot" aria-label="Unread"></span>' : ''}
-      </button>`;
+      </div>`;
     }).join('');
   }
   return `<h1>Messages</h1><p class="lead">Conversations with your connections.</p>${renderNotices()}${body}`;
 }
+const EMOJIS = ['😀','😂','😍','🥰','😊','😉','😎','🤗','🙂','😅','😭','😢','😡','🤔','😴','🥳','👍','👎','👏','🙏','🔥','❤️','💚','🎉','✨','☕','🍛','🎵','🎬','🌍','💬','👀','😜','🤝'];
 function renderThread(uid){
   const p = person(uid), list = msgs[uid] || [];
   const bubbles = list.map(m => {
@@ -2053,11 +2056,11 @@ function renderRailList(){
     const isUnread = !!unread[p.id];
     const n = unreadCountOf(p.id);
     const preview = n > 1 ? `${n} new messages` : (lm ? (lm.from === 'me' ? 'You: ' : '') + lm.text : 'No messages yet');
-    return `<button class="rail-conv ${isUnread ? 'unread' : ''}" data-act="open" data-id="${p.id}">
+    return `<div class="rail-conv ${isUnread ? 'unread' : ''}" role="button" tabindex="0" data-act="open" data-id="${p.id}">
       <div class="avatar" style="width:36px;height:36px;font-size:12px;background:${tone(p.id)};color:${toneInk(p.id)}">${initials(p.name)}</div>
       <div class="t"><div class="n">${esc(p.name)}</div><div class="p">${esc(preview)}</div></div>
       <small>${esc(timeLabel(lm && lm.at))}</small>${isUnread ? '<span class="udot" aria-label="Unread"></span>' : ''}
-    </button>`;
+    </div>`;
   }).join('') || '<div class="hint" style="padding:10px 8px">No conversations here yet.</div>';
 }
 function renderRail(){
@@ -2332,7 +2335,10 @@ document.addEventListener('change', e => {
   if (e.target.dataset.f === 'region'){ filters.region = e.target.value; render(); }
   if (e.target.dataset.f === 'sort'){ filters.sort = e.target.value; render(); }
 });
-document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal(); });
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') closeModal();
+  if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('[role="button"][data-act]')){ e.preventDefault(); e.target.click(); }
+});
 document.addEventListener('click', e => {
   if (e.target.id === 'auth-toggle'){ e.preventDefault(); setAuthMode(authMode === 'signin' ? 'signup' : 'signin'); }
   if (e.target.id === 'susp-out' || e.target.id === 'deact-out') signOutMember();
