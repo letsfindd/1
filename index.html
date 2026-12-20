@@ -547,7 +547,6 @@ nav.tabs button{min-width:58px;font-size:11px;padding:6px 4px}
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-functions-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-messaging-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-storage-compat.js"></script>
 <script>
 /* ---------- Configuration ---------- */
@@ -821,7 +820,6 @@ async function loadMe(){
   me = toMe(profSnap.exists ? profSnap.data() : null, accSnap.data());
   me.pinned = accSnap.data().pinned || [];
   me.pushOn = !!(accSnap.data().push_tokens && accSnap.data().push_tokens.length);
-  me.pushOn = !!(accSnap.data().push_tokens && accSnap.data().push_tokens.length);
 }
 async function loadSuspended(){
   const snap = await db.collection('suspensions').where('suspended', '==', true).get();
@@ -1032,7 +1030,6 @@ async function startMember(){
   openThread = null; gq = ''; $('#gq').value = '';
   showApp();
   startPolling();
-  setTimeout(maybeAskNotifications, 800);
 }
 function setAuthMode(mode){
   authMode = mode;
@@ -1856,11 +1853,6 @@ function renderMe(){
     <div class="actions">${blocked.map(uid => `<button class="btn" data-act="unblock" data-id="${uid}">Unblock ${esc(first({name: nameOf(uid)}))}</button>`).join('') || '<span class="hint">No one is blocked.</span>'}</div>
   </div>
   <div class="panel">
-    <span class="label">Notifications</span>
-    <p class="hint" style="margin:6px 0 12px">${me.pushOn ? 'Notifications are on for this device. You will be alerted to new messages, connection requests and accepted requests.' : 'Allow notifications to be alerted about new messages, connection requests and accepted requests, even when letsfind is closed.'}</p>
-    ${me.pushOn ? '' : '<button class="btn primary" data-act="allow-notifications">Allow notifications</button>'}
-  </div>
-  <div class="panel">
     <span class="label">Account</span>
     <div class="field"><span class="label">Username</span><div class="stat" style="color:var(--text)">@${esc(me.username)}</div></div>
     <div class="field"><span class="label">Phone</span><div class="stat" style="color:var(--text)">${me.phone ? maskPhone(me.phone) : 'No phone number on file'}</div></div>
@@ -2536,39 +2528,6 @@ async function submitVerification(){
   } catch (e) { toast(friendly(e)); }
 }
 
-/* ---------- Notifications ---------- */
-async function allowNotifications(){
-  try {
-    if (!('Notification' in window) || !('serviceWorker' in navigator) || !firebase.messaging.isSupported()){
-      toast('Notifications are not supported in this browser. On iPhone, add letsfind to your Home Screen first.');
-      return;
-    }
-    const permission = await Notification.requestPermission();
-    if (permission !== 'granted'){ toast('Notifications were not allowed'); return; }
-    const reg = await navigator.serviceWorker.register('firebase-messaging-sw.js');
-    const token = await firebase.messaging().getToken({vapidKey: CONFIG.vapidKey, serviceWorkerRegistration: reg});
-    if (!token) throw new Error('Could not get a notification token.');
-    await db.collection('accounts').doc(meUid).update({push_tokens: firebase.firestore.FieldValue.arrayUnion(token)});
-    me.pushOn = true;
-    render();
-    toast('Notifications are on for this device');
-  } catch (e) { toast(friendly(e)); }
-}
-
-/* ---------- Ask for notification permission after sign-in ---------- */
-function maybeAskNotifications(){
-  if (!('Notification' in window) || !firebase.messaging.isSupported()) return;
-  if (Notification.permission === 'granted'){
-    if (me && !me.pushOn) allowNotifications();
-    return;
-  }
-  if (Notification.permission !== 'default') return;
-  try { if (Date.now() < Number(localStorage.getItem('lf_notif_later') || 0)) return; } catch (e) {}
-  modal('Turn on notifications', `<p>Allow notifications to be alerted when you receive a message, a connection request, or when a request is accepted, even when letsfind is closed.</p>`,
-    [{label:'Allow notifications', cls:'primary', fn:allowNotifications},
-     {label:'Not now', fn:() => { try { localStorage.setItem('lf_notif_later', String(Date.now() + 7 * 86400000)); } catch (e) {} }}]);
-}
-
 /* ---------- Pinned chats ---------- */
 function isPinned(uid){ return ((me && me.pinned) || []).includes(uid); }
 async function togglePin(uid){
@@ -2650,7 +2609,6 @@ function renderRail(){
       <div class="rail-item"><span>Connections</span><button class="btn quiet" data-goto="connections">${all.length}</button></div>
       <div class="rail-item"><span>Matches for you</span><button class="btn quiet" data-goto="matches">${matches}</button></div>
       <div class="rail-item"><span>Profile</span>${profileComplete() ? '<span class="tag shared">Complete</span>' : '<button class="btn quiet" data-goto="me">Finish</button>'}</div>
-      <div class="rail-item"><span>Notifications</span>${me.pushOn ? '<span class="tag shared">On</span>' : '<button class="btn quiet" data-act="allow-notifications">Allow</button>'}</div>
       <div class="rail-item"><span>Location</span>${hasLocation() ? '<span class="tag shared">On</span>' : '<button class="btn quiet" data-goto="discover">Allow</button>'}</div>
     </div>
     <div class="rail-card">
@@ -2807,7 +2765,6 @@ document.addEventListener('click', e => {
   else if (act === 'allow-location') requestLocation();
   else if (act === 'cancel-reply'){ replyDraft = null; render(); }
   else if (act === 'pin') togglePin(id);
-  else if (act === 'allow-notifications') allowNotifications();
   else if (act === 'reply') startReply(a.dataset.mid, a.dataset.text, 'them');
   else if (act === 'emoji-toggle'){ const pn = $('#emoji-panel'); if (pn) pn.hidden = !pn.hidden; }
   else if (act === 'report') openReport(id);
