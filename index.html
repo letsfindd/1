@@ -316,7 +316,10 @@ nav.tabs button{min-width:58px;font-size:11px;padding:6px 4px}
 .quote b{display:block;font-size:11.5px;color:var(--green)}
 .bubble{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 .reply-bar{display:flex;justify-content:space-between;align-items:center;gap:10px;background:var(--gold-pale);border:1px solid rgba(252,209,22,.6);padding:8px 12px;font-size:13px;margin-top:8px;border-radius:10px}
-.emoji-panel{display:grid;grid-template-columns:repeat(9,1fr);gap:4px;background:#fff;border:1px solid var(--border);border-radius:12px;padding:8px;margin-top:8px}
+.emoji-panel{display:flex;flex-direction:column;gap:8px;background:#fff;border:1px solid var(--border);border-radius:12px;padding:10px;margin-top:8px}
+.emoji-panel input{width:100%;padding:9px 12px;border-radius:10px;border:1.5px solid var(--border);font-size:14px;outline:none;background:#fff}
+.emoji-panel input:focus{border-color:var(--green)}
+.emoji-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(40px,1fr));gap:4px;max-height:230px;overflow-y:auto}
 .emo{background:none;border:0;font-size:20px;padding:4px;cursor:pointer;border-radius:8px}
 .emo:hover{background:var(--warm-gray)}
 .emo-btn{font-size:20px;padding:6px 10px}
@@ -627,10 +630,10 @@ function score(p){
   return Math.round(100 * (0.5 * interestPart + 0.2 * bioScore(p) + 0.3 * (closeness(p) / 100)));
 }
 function matchesName(p, q){ const t = (q || '').trim().toLowerCase(); return !t || p.name.toLowerCase().includes(t); }
-function filterPass(p){
+function filterPass(p, needLookingFor = true){
   if (rel[p.id] === 'blocked' || rel[p.id] === 'declined') return false;
   if (filters.gender !== 'all' && p.gender !== filters.gender) return false;
-  if (p.lookingFor !== 'everyone' && p.lookingFor !== me.gender) return false;
+  if (needLookingFor && p.lookingFor !== 'everyone' && p.lookingFor !== me.gender) return false;
   if (p.age < filters.ageMin || p.age > filters.ageMax) return false;
   if (p.km != null && p.km > filters.maxKm) return false;
   if (filters.scope === 'nearby' && (p.km == null || p.km > NEARBY_KM)) return false;
@@ -639,7 +642,7 @@ function filterPass(p){
 }
 function discoverPass(p){
   const town = (filters.town || '').trim().toLowerCase();
-  return filterPass(p) && matchesName(p, filters.name)
+  return filterPass(p, false) && matchesName(p, filters.name)
     && (!filters.interest || p.interests.some(i => sameWord(i, filters.interest)))
     && (!filters.region || p.region === filters.region)
     && (!town || (p.city || '').toLowerCase().includes(town));
@@ -823,7 +826,6 @@ async function refreshAll(doRender = true){
     await loadSuspended();
     await loadPeople();
     await loadConnections();
-    await loadMessages();
   } catch (e) { if (auth.currentUser) toast(friendly(e)); }
   try { await loadNotices(); } catch (e) { notices = []; }
   if (doRender) render(); else { updateBadges(); renderRailList(); }
@@ -964,6 +966,7 @@ async function startMember(){
   if (sus){ showSuspended(sus); return; }
   await loadMe();
   await refreshAll(false);
+  startMessageListeners();
   tab = profileComplete() ? 'discover' : 'me';
   openThread = null; gq = ''; $('#gq').value = '';
   showApp();
@@ -1032,6 +1035,7 @@ async function authSubmit(){
 }
 async function signOutMember(){
   stopPolling();
+  stopMessageListeners();
   meUid = null;
   await auth.signOut();
   me = null; meUid = null;
@@ -1302,7 +1306,400 @@ function renderMessages(){
   }
   return `<h1>Messages</h1><p class="lead">Conversations with your connections.</p>${renderNotices()}${body}`;
 }
-const EMOJIS = ['😀','😂','😍','🥰','😊','😉','😎','🤗','🙂','😅','😭','😢','😡','🤔','😴','🥳','👍','👎','👏','🙏','🔥','❤️','💚','🎉','✨','☕','🍛','🎵','🎬','🌍','💬','👀','😜','🤝'];
+const EMOJI_LIST = [
+  ["😀", "smile,happy,grin,face"],
+  ["😃", "happy,smile,joy"],
+  ["😄", "laugh,happy,smile"],
+  ["😁", "grin,teeth,happy"],
+  ["😆", "laugh,lol,haha"],
+  ["😅", "sweat,relief,nervous"],
+  ["😂", "laugh,cry,lol,funny"],
+  ["🤣", "rofl,laugh,funny"],
+  ["🥲", "tear,smile,touched"],
+  ["☺️", "smile,blush,happy"],
+  ["😊", "blush,happy,shy"],
+  ["😇", "angel,innocent,blessed"],
+  ["🙂", "smile,slight"],
+  ["🙃", "upside,silly"],
+  ["😉", "wink,flirt"],
+  ["😌", "relieved,calm"],
+  ["😍", "love,heart eyes,crush"],
+  ["🥰", "love,adore,hearts"],
+  ["😘", "kiss,love,blow kiss"],
+  ["😗", "kiss,whistle"],
+  ["😋", "yum,tasty,delicious"],
+  ["😛", "tongue,playful"],
+  ["😜", "wink,tongue,silly"],
+  ["🤪", "crazy,wild,zany"],
+  ["🤑", "money,rich,dollar"],
+  ["🤗", "hug,warm,hugging"],
+  ["🤭", "oops,giggle,secret"],
+  ["🤫", "shh,quiet,secret"],
+  ["🤔", "think,thinking,hmm"],
+  ["🤨", "suspicious,doubt"],
+  ["😐", "neutral,meh"],
+  ["😑", "expressionless,blank"],
+  ["😶", "silent,speechless"],
+  ["😏", "smirk,sly"],
+  ["😒", "unimpressed,meh"],
+  ["🙄", "eyeroll,annoyed"],
+  ["😬", "grimace,awkward"],
+  ["🤥", "liar,pinocchio"],
+  ["😔", "sad,pensive"],
+  ["😪", "sleepy,tired"],
+  ["🤤", "drool,hungry"],
+  ["😴", "sleep,zzz,tired"],
+  ["😷", "mask,sick,covid"],
+  ["🤒", "sick,fever,ill"],
+  ["🤕", "hurt,injured,bandage"],
+  ["🤢", "nausea,sick,green"],
+  ["🤮", "vomit,sick"],
+  ["🤧", "sneeze,cold,allergy"],
+  ["🥵", "hot,heat,sweating"],
+  ["🥶", "cold,freezing"],
+  ["🥴", "woozy,drunk"],
+  ["😵", "dizzy,dead"],
+  ["🤯", "mind blown,shocked,wow"],
+  ["🤠", "cowboy,hat"],
+  ["🥳", "party,celebrate,birthday"],
+  ["😎", "cool,sunglasses,confident"],
+  ["🤓", "nerd,geek,smart"],
+  ["🧐", "monocle,curious"],
+  ["😕", "confused,unsure"],
+  ["😟", "worried,concerned"],
+  ["🙁", "frown,sad"],
+  ["😮", "wow,surprised,oh"],
+  ["😲", "astonished,shocked"],
+  ["😳", "flushed,embarrassed"],
+  ["🥺", "pleading,puppy eyes,please"],
+  ["😦", "frown,open mouth"],
+  ["😨", "fear,scared"],
+  ["😰", "anxious,sweat,nervous"],
+  ["😥", "sad,relieved"],
+  ["😢", "cry,sad,tear"],
+  ["😭", "cry,sob,crying"],
+  ["😱", "scream,shock,fear"],
+  ["😖", "confounded,upset"],
+  ["😞", "disappointed,sad"],
+  ["😓", "sweat,downcast"],
+  ["😩", "weary,tired"],
+  ["😫", "tired,exhausted"],
+  ["🥱", "yawn,bored,sleepy"],
+  ["😤", "triumph,proud,huff"],
+  ["😡", "angry,mad,rage"],
+  ["😠", "angry,grumpy"],
+  ["🤬", "swear,curse,angry"],
+  ["😈", "devil,mischief"],
+  ["💀", "skull,dead,lol"],
+  ["☠️", "skull,danger"],
+  ["💩", "poop,funny"],
+  ["🤡", "clown,joke"],
+  ["👻", "ghost,boo"],
+  ["👽", "alien,ufo"],
+  ["🤖", "robot,bot"],
+  ["😺", "cat,happy cat"],
+  ["😻", "cat,heart eyes cat"],
+  ["🙀", "cat,shocked cat"],
+  ["😿", "cat,sad cat"],
+  ["👍", "thumbs up,like,good,yes,ok"],
+  ["👎", "thumbs down,dislike,no"],
+  ["👊", "fist,punch,bump"],
+  ["✊", "fist,power,solidarity"],
+  ["👏", "clap,applause,bravo"],
+  ["🙌", "praise,celebrate,hooray"],
+  ["👐", "open hands,hug"],
+  ["🤲", "palms,pray,give"],
+  ["🤝", "handshake,deal,agree,partnership"],
+  ["🙏", "pray,thanks,please,namaste"],
+  ["✌️", "peace,victory"],
+  ["🤞", "fingers crossed,luck,hope"],
+  ["🤟", "love you,sign"],
+  ["🤘", "rock,metal"],
+  ["👌", "ok,perfect,fine"],
+  ["🤌", "italian,pinch,chef's kiss"],
+  ["🤏", "small,tiny"],
+  ["👈", "point left,left"],
+  ["👉", "point right,right"],
+  ["👆", "point up,up"],
+  ["👇", "point down,down"],
+  ["☝️", "up,index"],
+  ["✋", "stop,hand,high five"],
+  ["🤚", "hand,raised"],
+  ["🖐️", "hand,fingers"],
+  ["🖖", "vulcan,spock"],
+  ["👋", "wave,hello,bye,hi"],
+  ["🤙", "call me,shaka"],
+  ["💪", "strong,muscle,flex,power"],
+  ["🦵", "leg,kick"],
+  ["🦶", "foot,step"],
+  ["👂", "ear,listen"],
+  ["👃", "nose,smell"],
+  ["👀", "eyes,look,watching"],
+  ["👁️", "eye,see"],
+  ["👅", "tongue,taste"],
+  ["👄", "lips,mouth"],
+  ["🫶", "heart hands,love"],
+  ["❤️", "red heart,love,heart"],
+  ["🧡", "orange heart,love"],
+  ["💛", "yellow heart,love,friendship"],
+  ["💚", "green heart,love,nature"],
+  ["💙", "blue heart,love,trust"],
+  ["💜", "purple heart,love"],
+  ["🖤", "black heart,love"],
+  ["🤍", "white heart,love,pure"],
+  ["🤎", "brown heart,love"],
+  ["💔", "broken heart,sad,breakup"],
+  ["❣️", "heart exclamation,love"],
+  ["💕", "two hearts,love"],
+  ["💞", "revolving hearts,love"],
+  ["💓", "beating heart,love"],
+  ["💗", "growing heart,love"],
+  ["💖", "sparkling heart,love"],
+  ["💘", "cupid,arrow heart,love"],
+  ["💝", "gift heart,love"],
+  ["💟", "heart decoration,love"],
+  ["💌", "love letter,message"],
+  ["💋", "kiss mark,lips,kiss"],
+  ["💯", "hundred,perfect,score"],
+  ["💢", "anger,symbol"],
+  ["💥", "boom,collision,bang"],
+  ["💫", "dizzy,star"],
+  ["💦", "sweat,splash,water"],
+  ["💨", "dash,run,wind"],
+  ["💬", "speech,chat,message"],
+  ["💭", "thought,thinking"],
+  ["💤", "zzz,sleep"],
+  ["🎉", "party,celebrate,tada,congrats"],
+  ["🎊", "confetti,party,celebrate"],
+  ["🎈", "balloon,party,birthday"],
+  ["🎁", "gift,present,birthday"],
+  ["🎀", "ribbon,bow"],
+  ["🏆", "trophy,win,champion"],
+  ["🥇", "gold medal,first,winner"],
+  ["🎯", "target,goal,aim"],
+  ["🎶", "music,notes,song"],
+  ["🎵", "music,note,song"],
+  ["🎤", "microphone,sing,karaoke"],
+  ["🎧", "headphones,music,listen"],
+  ["🎸", "guitar,music,rock"],
+  ["🎹", "piano,keys,music"],
+  ["🥁", "drum,music"],
+  ["🎷", "saxophone,jazz"],
+  ["🎺", "trumpet,music"],
+  ["🎻", "violin,music"],
+  ["🎬", "movie,film,clapper,action"],
+  ["🍿", "popcorn,movie,snack"],
+  ["🎥", "camera,film,video"],
+  ["📺", "tv,television,show"],
+  ["🎮", "gaming,video game,controller"],
+  ["🕹️", "joystick,arcade,game"],
+  ["🎲", "dice,game,luck"],
+  ["♟️", "chess,strategy"],
+  ["🎳", "bowling,strike"],
+  ["⚽", "football,soccer,ball"],
+  ["🏀", "basketball,ball"],
+  ["🏈", "american football,ball"],
+  ["⚾", "baseball,ball"],
+  ["🎾", "tennis,ball"],
+  ["🏐", "volleyball,ball"],
+  ["🏓", "ping pong,table tennis"],
+  ["🏸", "badminton,shuttle"],
+  ["🥊", "boxing,fight"],
+  ["🏊", "swim,swimming,pool"],
+  ["🚴", "cycling,bike,ride"],
+  ["🏃", "run,running,jog,exercise"],
+  ["🧘", "yoga,meditate,calm"],
+  ["🏋️", "gym,lift,weights"],
+  ["🚶", "walk,walking"],
+  ["💃", "dance,dancing,woman"],
+  ["🕺", "dance,dancing,man"],
+  ["🤸", "cartwheel,gymnastics"],
+  ["🍛", "rice,curry,jollof,food"],
+  ["🍲", "pot,stew,soup,food"],
+  ["🍜", "noodles,ramen,soup"],
+  ["🍝", "pasta,spaghetti"],
+  ["🍚", "rice,bowl"],
+  ["🍗", "chicken,drumstick"],
+  ["🍖", "meat,bone"],
+  ["🥩", "steak,meat"],
+  ["🍔", "burger,hamburger,food"],
+  ["🍟", "fries,chips"],
+  ["🍕", "pizza,food"],
+  ["🌭", "hot dog,food"],
+  ["🥪", "sandwich,food"],
+  ["🌮", "taco,food"],
+  ["🌯", "wrap,burrito"],
+  ["🥗", "salad,healthy"],
+  ["🥘", "pan,stew,food"],
+  ["🍣", "sushi,fish,food"],
+  ["🍤", "shrimp,prawn,fried"],
+  ["🍩", "donut,doughnut,sweet"],
+  ["🍪", "cookie,biscuit"],
+  ["🎂", "birthday cake,cake"],
+  ["🍰", "cake,slice,dessert"],
+  ["🧁", "cupcake,dessert"],
+  ["🍫", "chocolate,sweet"],
+  ["🍬", "candy,sweet"],
+  ["🍭", "lollipop,candy"],
+  ["🍦", "ice cream,dessert"],
+  ["🍉", "watermelon,fruit"],
+  ["🍌", "banana,fruit"],
+  ["🍍", "pineapple,fruit"],
+  ["🥭", "mango,fruit"],
+  ["🍓", "strawberry,fruit"],
+  ["🍇", "grapes,fruit"],
+  ["🍊", "orange,fruit"],
+  ["🍎", "apple,fruit"],
+  ["🥑", "avocado,fruit"],
+  ["🌽", "corn,maize"],
+  ["🥜", "peanut,groundnut"],
+  ["🍠", "yam,sweet potato"],
+  ["🥔", "potato,chips"],
+  ["🍅", "tomato,vegetable"],
+  ["🥕", "carrot,vegetable"],
+  ["🍆", "eggplant,aubergine"],
+  ["🌶️", "pepper,hot,spicy"],
+  ["🧄", "garlic,spice"],
+  ["🍄", "mushroom"],
+  ["🥦", "broccoli,vegetable"],
+  ["☕", "coffee,tea,cafe"],
+  ["🍵", "tea,green tea"],
+  ["🧃", "juice,box"],
+  ["🥤", "drink,cup,soda"],
+  ["🍺", "beer,drink"],
+  ["🍻", "cheers,beers"],
+  ["🥂", "champagne,cheers"],
+  ["🍷", "wine,drink"],
+  ["🍸", "cocktail,drink"],
+  ["🍹", "tropical drink,cocktail"],
+  ["🧋", "bubble tea,boba"],
+  ["💧", "water,drop"],
+  ["🥛", "milk,glass"],
+  ["🐶", "dog,puppy"],
+  ["🐱", "cat,kitten"],
+  ["🐭", "mouse"],
+  ["🐹", "hamster"],
+  ["🐰", "rabbit,bunny"],
+  ["🦊", "fox"],
+  ["🐻", "bear"],
+  ["🐼", "panda"],
+  ["🐨", "koala"],
+  ["🐯", "tiger"],
+  ["🦁", "lion"],
+  ["🐮", "cow"],
+  ["🐷", "pig"],
+  ["🐸", "frog"],
+  ["🐵", "monkey"],
+  ["🐔", "chicken,hen"],
+  ["🐧", "penguin"],
+  ["🐦", "bird"],
+  ["🦅", "eagle"],
+  ["🦋", "butterfly"],
+  ["🐝", "bee"],
+  ["🐞", "ladybug"],
+  ["🐢", "turtle"],
+  ["🐍", "snake"],
+  ["🐘", "elephant"],
+  ["🦒", "giraffe"],
+  ["🐬", "dolphin"],
+  ["🐳", "whale"],
+  ["🦈", "shark"],
+  ["🌸", "blossom,flower"],
+  ["🌺", "hibiscus,flower"],
+  ["🌻", "sunflower"],
+  ["🌹", "rose,flower"],
+  ["🌷", "tulip,flower"],
+  ["🌿", "herb,plant"],
+  ["🍀", "clover,luck"],
+  ["🌴", "palm tree,beach"],
+  ["🌵", "cactus"],
+  ["🌳", "tree"],
+  ["🌞", "sun,face"],
+  ["🌙", "moon,night"],
+  ["⭐", "star"],
+  ["🌟", "glowing star,shine"],
+  ["✨", "sparkles,shine,magic"],
+  ["⚡", "lightning,electric"],
+  ["🔥", "fire,hot,lit"],
+  ["🌈", "rainbow"],
+  ["☀️", "sun,sunny"],
+  ["⛅", "cloud,sun"],
+  ["❄️", "snow,cold,winter"],
+  ["🌊", "wave,ocean,sea"],
+  ["🌍", "earth,africa,world"],
+  ["🌎", "earth,americas"],
+  ["🌏", "earth,asia"],
+  ["✈️", "plane,travel,flight"],
+  ["🚗", "car,drive"],
+  ["🚕", "taxi,cab"],
+  ["🚌", "bus"],
+  ["🏍️", "motorcycle,bike"],
+  ["🚲", "bicycle,bike"],
+  ["🚀", "rocket,launch,space"],
+  ["🏖️", "beach,holiday"],
+  ["🏝️", "island,holiday"],
+  ["🏔️", "mountain,snow"],
+  ["🗺️", "map,travel"],
+  ["🧭", "compass,direction"],
+  ["🏠", "house,home"],
+  ["🏡", "home,garden"],
+  ["🏢", "office,building"],
+  ["🏥", "hospital,health"],
+  ["🏫", "school,education"],
+  ["🗼", "tower"],
+  ["🌃", "night,city"],
+  ["🌅", "sunrise,morning"],
+  ["🏞️", "park,nature"],
+  ["💡", "idea,light bulb"],
+  ["📱", "phone,mobile"],
+  ["💻", "laptop,computer"],
+  ["📷", "camera,photo"],
+  ["🔔", "bell,notification"],
+  ["🔑", "key,access"],
+  ["🔒", "lock,secure"],
+  ["📌", "pin,location"],
+  ["📍", "location,pin"],
+  ["📅", "calendar,date"],
+  ["⏰", "alarm,time"],
+  ["⌛", "hourglass,time"],
+  ["📚", "books,study"],
+  ["📖", "book,read"],
+  ["✏️", "pencil,write"],
+  ["📝", "memo,note"],
+  ["💰", "money,bag"],
+  ["💵", "dollar,cash"],
+  ["💳", "card,payment"],
+  ["🛒", "cart,shopping"],
+  ["🛍️", "shopping,bags"],
+  ["✅", "check,done,yes"],
+  ["❌", "cross,no,wrong"],
+  ["⭕", "circle,red"],
+  ["❓", "question,help"],
+  ["❗", "exclamation,important"],
+  ["⚠️", "warning,caution"],
+  ["🚫", "no,prohibited"],
+  ["🔴", "red circle"],
+  ["🟢", "green circle"],
+  ["🔵", "blue circle"],
+  ["🟡", "yellow circle"],
+  ["⚪", "white circle"],
+  ["⚫", "black circle"],
+  ["🇬🇭", "ghana,flag"],
+  ["🏁", "finish,flag,race"],
+  ["➕", "plus,add"],
+  ["➖", "minus"],
+  ["➗", "divide"],
+  ["✖️", "multiply,times"],
+  ["♾️", "infinity,forever"],
+  ["🆗", "ok,button"],
+  ["🆕", "new"],
+  ["🔝", "top"]
+];
+function emojiButtons(q){
+  const t = (q || '').trim().toLowerCase();
+  const list = t ? EMOJI_LIST.filter(([e, k]) => k.includes(t) || e === t) : EMOJI_LIST;
+  return list.map(([e]) => `<button type="button" class="emo" data-emoji="${e}">${e}</button>`).join('') || '<div class="hint" style="grid-column:1/-1">No emojis match that search.</div>';
+}
 function renderThread(uid){
   const p = person(uid), list = msgs[uid] || [];
   const bubbles = list.map(m => {
@@ -1318,7 +1715,7 @@ function renderThread(uid){
   const replyBar = replyDraft
     ? `<div class="reply-bar"><span>Replying to: <b>${esc(replyDraft.text.slice(0, 80))}</b></span><button class="btn quiet" data-act="cancel-reply" type="button">Cancel</button></div>`
     : '';
-  const emojis = EMOJIS.map(e => `<button type="button" class="emo" data-emoji="${e}">${e}</button>`).join('');
+  const emojis = emojiButtons('');
   return `<div class="thread-head">
       <button class="btn quiet" data-act="back">Back</button>
       <div class="avatar" style="width:38px;height:38px;font-size:13px;background:${tone(uid)};color:${toneInk(uid)}">${initials(p.name)}</div>
@@ -1330,7 +1727,10 @@ function renderThread(uid){
     </div>
     <div class="thread" id="thread">${bubbles || empty}</div>
     ${replyBar}
-    <div class="emoji-panel" id="emoji-panel" hidden>${emojis}</div>
+    <div class="emoji-panel" id="emoji-panel" hidden>
+      <input type="search" id="emoji-search" placeholder="Search emojis, e.g. love, food, football" autocomplete="off" aria-label="Search emojis">
+      <div class="emoji-grid" id="emoji-grid">${emojis}</div>
+    </div>
     <form class="composer" id="composer" autocomplete="off">
       <button type="button" class="btn quiet emo-btn" data-act="emoji-toggle" aria-label="Emoji">😊</button>
       <input type="text" id="msg-in" placeholder="Write a message to ${esc(first(p))}" maxlength="500">
@@ -1424,9 +1824,42 @@ function dataSignature(){
     Object.keys(rel).sort().map(k => k + rel[k]),
     PEOPLE.map(p => p.id).join(','),
     Object.keys(unread).sort(),
+    Object.keys(msgs).sort().map(k => [k, msgs[k].filter(m => m.read).length]),
     notices.length
   ]);
 }
+let msgUnsubs = [], lastSent = [], lastRecv = [];
+function buildMessages(){
+  const seen = new Map();
+  [...lastSent, ...lastRecv].forEach(d => seen.set(d.id, d));
+  const list = [...seen.values()].sort((x, y) => tsOf(x) - tsOf(y));
+  msgs = {}; unread = {};
+  list.forEach(r => {
+    const other = r.sender_id === meUid ? r.recipient_id : r.sender_id;
+    const from = r.sender_id === meUid ? 'me' : 'them';
+    (msgs[other] = msgs[other] || []).push({id: r.id, from, text: r.text, at: tsOf(r), read: !!r.is_read, replyTo: r.reply_to || null});
+    if (from === 'them' && !r.is_read) unread[other] = true;
+  });
+}
+function onMessagesChanged(){
+  const before = dataSignature();
+  buildMessages();
+  if (dataSignature() === before) return;
+  const typing = document.activeElement && ['INPUT', 'TEXTAREA'].includes(document.activeElement.tagName);
+  if (typing || pointerBusy || tab === 'me'){ updateBadges(); renderRailList(); return; }
+  render();
+}
+function startMessageListeners(){
+  stopMessageListeners();
+  const row = d => ({id: d.id, ...d.data()});
+  msgUnsubs.push(db.collection('messages').where('sender_id', '==', meUid).onSnapshot(
+    snap => { lastSent = snap.docs.map(row); onMessagesChanged(); },
+    err => { if (auth.currentUser) toast(friendly(err)); }));
+  msgUnsubs.push(db.collection('messages').where('recipient_id', '==', meUid).onSnapshot(
+    snap => { lastRecv = snap.docs.map(row); onMessagesChanged(); },
+    err => { if (auth.currentUser) toast(friendly(err)); }));
+}
+function stopMessageListeners(){ msgUnsubs.forEach(u => u()); msgUnsubs = []; lastSent = []; lastRecv = []; }
 let pointerBusy = false;
 function startPolling(){
   stopPolling();
@@ -2312,6 +2745,7 @@ document.addEventListener('input', e => {
   if (el.id === 'admin-search'){ adminQuery = el.value; renderAdminTable(); return; }
   if (el.id === 'rail-search'){ railQuery = el.value; renderRailList(); return; }
   if (el.id === 'blocks-search'){ blockQuery = el.value; renderBlocksTable(); return; }
+  if (el.id === 'emoji-search'){ $('#emoji-grid').innerHTML = emojiButtons(el.value); return; }
   if (el.dataset.trait){
     me.traits[el.dataset.trait] = +el.value;
     el.previousElementSibling.lastElementChild.textContent = el.value;
