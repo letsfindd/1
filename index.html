@@ -325,6 +325,14 @@ nav.tabs button{min-width:58px;font-size:11px;padding:6px 4px}
 .emo:hover{background:var(--warm-gray)}
 .emo-btn{font-size:20px;padding:6px 10px}
 .thread-tools{margin-left:auto}
+.pin-btn{background:none;border:1px solid var(--border);border-radius:20px;padding:3px 11px;font-size:12px;color:var(--text-mid);cursor:pointer;margin-left:8px;white-space:nowrap}
+.pin-btn:hover{border-color:var(--green);color:var(--green)}
+@media (max-width:639px){
+  .thread-head{flex-wrap:wrap;gap:8px;padding:12px}
+  .thread-head .who{flex:1;min-width:0}
+  .thread-tools{margin-left:0;width:100%;justify-content:flex-end;gap:6px;border-top:1px solid var(--border);padding-top:8px}
+  .thread-tools .btn{padding:6px 12px;font-size:13px}
+}
 .reply-link{background:none;border:0;color:var(--green);font-size:12px;font-weight:600;cursor:pointer;padding:2px 0 0;margin-left:2px;align-self:flex-start}
 .reply-link:hover{text-decoration:underline}
 .danger-text{color:var(--red)!important}
@@ -550,6 +558,7 @@ window.addEventListener('unhandledrejection', e => showFatal((e.reason && e.reas
 if (typeof firebase === 'undefined') showFatal('the sign-in service did not load. Check your internet connection or disable ad blockers.');
 firebase.initializeApp(CONFIG.firebase);
 const auth = firebase.auth();
+auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(() => {});
 const db = firebase.firestore();
 // Use a connection method that works through most networks, proxies and ad blockers
 db.settings({experimentalForceLongPolling: true});
@@ -792,6 +801,7 @@ async function loadMe(){
   if (!accSnap.exists) throw new Error('Account record not found. Contact the administrator.');
   const profSnap = await db.collection('profiles').doc(meUid).get();
   me = toMe(profSnap.exists ? profSnap.data() : null, accSnap.data());
+  me.pinned = accSnap.data().pinned || [];
   me.pushOn = !!(accSnap.data().push_tokens && accSnap.data().push_tokens.length);
 }
 async function loadSuspended(){
@@ -1299,7 +1309,7 @@ function renderMessages(){
   if (openThread && rel[openThread] === 'connected') return renderThread(openThread);
   openThread = null;
   const conv = PEOPLE.filter(p => rel[p.id] === 'connected')
-    .sort((a,b) => (new Date((lastMsg(b.id) || {}).at || 0)) - (new Date((lastMsg(a.id) || {}).at || 0)));
+    .sort((a,b) => (isPinned(b.id) - isPinned(a.id)) || (new Date((lastMsg(b.id) || {}).at || 0)) - (new Date((lastMsg(a.id) || {}).at || 0)));
   let body;
   if (!conv.length){
     body = '<div class="empty">Messages appear here once you are connected with someone.</div>';
@@ -1315,6 +1325,7 @@ function renderMessages(){
           <div class="conv-top"><span style="color:inherit;font-weight:600;font-size:14.5px">${esc(p.name)}</span><span>${timeLabel(lm && lm.at)}</span></div>
           <div class="conv-prev">${esc(preview)}</div>
         </div>
+        <button type="button" class="pin-btn" data-act="pin" data-id="${p.id}">${isPinned(p.id) ? 'Unpin' : 'Pin'}</button>
         ${isUnread ? '<span class="udot" aria-label="Unread"></span>' : ''}
       </div>`;
     }).join('');
@@ -1737,6 +1748,7 @@ function renderThread(uid){
       <div class="avatar" style="width:38px;height:38px;font-size:13px;background:${tone(uid)};color:${toneInk(uid)}">${initials(p.name)}</div>
       <div class="who"><button class="name" data-act="profile" data-id="${uid}">${esc(p.name)}</button>${matchBadge(p)}</div>
       <div class="actions thread-tools">
+        <button class="btn quiet" data-act="pin" data-id="${uid}" type="button">${isPinned(uid) ? 'Unpin' : 'Pin'}</button>
         <button class="btn quiet" data-act="report" data-id="${uid}" type="button">Report</button>
         <button class="btn quiet danger-text" data-act="block" data-id="${uid}" type="button">Block</button>
       </div>
@@ -2472,6 +2484,20 @@ async function submitVerification(){
   } catch (e) { toast(friendly(e)); }
 }
 
+/* ---------- Pinned chats ---------- */
+function isPinned(uid){ return ((me && me.pinned) || []).includes(uid); }
+async function togglePin(uid){
+  const was = isPinned(uid);
+  try {
+    await db.collection('accounts').doc(meUid).update({
+      pinned: firebase.firestore.FieldValue[was ? 'arrayRemove' : 'arrayUnion'](uid)
+    });
+    me.pinned = was ? me.pinned.filter(x => x !== uid) : [...(me.pinned || []), uid];
+    render();
+    toast(was ? 'Chat unpinned' : 'Chat pinned');
+  } catch (e) { toast(friendly(e)); }
+}
+
 /* ---------- Discover search ---------- */
 async function searchPeople(){
   toast('Searching…');
@@ -2493,7 +2519,7 @@ function topTitle(){
 let railFilter = 'all', railQuery = '';
 function railAll(){ return PEOPLE.filter(p => rel[p.id] === 'connected'); }
 function railConversations(){
-  let list = railAll().sort((a, b) => ((lastMsg(b.id) || {}).at || 0) - ((lastMsg(a.id) || {}).at || 0));
+  let list = railAll().sort((a, b) => (isPinned(b.id) - isPinned(a.id)) || (((lastMsg(b.id) || {}).at || 0) - ((lastMsg(a.id) || {}).at || 0)));
   if (railFilter === 'unread') list = list.filter(p => unread[p.id]);
   if (railFilter === 'read') list = list.filter(p => !unread[p.id]);
   const q = railQuery.trim().toLowerCase();
@@ -2512,6 +2538,7 @@ function renderRailList(){
       <div class="avatar" style="width:36px;height:36px;font-size:12px;background:${tone(p.id)};color:${toneInk(p.id)}">${initials(p.name)}</div>
       <div class="t"><div class="n">${esc(p.name)}</div><div class="p">${esc(preview)}</div></div>
       <small>${esc(timeLabel(lm && lm.at))}</small>${isUnread ? '<span class="udot" aria-label="Unread"></span>' : ''}
+      <button type="button" class="pin-btn" data-act="pin" data-id="${p.id}">${isPinned(p.id) ? 'Unpin' : 'Pin'}</button>
     </div>`;
   }).join('') || '<div class="hint" style="padding:10px 8px">No conversations here yet.</div>';
 }
@@ -2596,6 +2623,15 @@ function requestLocation(){
     render();
   }, {enableHighAccuracy: true, timeout: 15000, maximumAge: 0});
 }
+
+/* ---------- Session watch ---------- */
+auth.onAuthStateChanged(user => {
+  if (!user && meUid && !$('#shell').hidden){
+    stopPolling(); stopMessageListeners();
+    meUid = null; me = null;
+    showLogin('Your session ended. Please sign in again.');
+  }
+});
 
 /* ---------- Routing ---------- */
 async function route(){
@@ -2684,6 +2720,7 @@ document.addEventListener('click', e => {
   }
   else if (act === 'allow-location') requestLocation();
   else if (act === 'cancel-reply'){ replyDraft = null; render(); }
+  else if (act === 'pin') togglePin(id);
   else if (act === 'reply') startReply(a.dataset.mid, a.dataset.text, 'them');
   else if (act === 'emoji-toggle'){ const pn = $('#emoji-panel'); if (pn) pn.hidden = !pn.hidden; }
   else if (act === 'report') openReport(id);
