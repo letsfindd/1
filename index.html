@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>letsfind</title>
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
 <meta name="claude:search" content="letsfind is a dating and people-connection web app. Members sign in with a username and password, discover people nearby or further away, see matches based on interests, styles, bio and personality, and send connection requests and messages. Administrators manage accounts from a separate admin screen.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@700;900&family=Outfit:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -324,7 +325,25 @@ nav.tabs button{min-width:58px;font-size:11px;padding:6px 4px}
 .emo:hover{background:var(--warm-gray)}
 .emo-btn{font-size:20px;padding:6px 10px}
 .thread-tools{margin-left:auto}
+.reply-link{background:none;border:0;color:var(--green);font-size:12px;font-weight:600;cursor:pointer;padding:2px 0 0;margin-left:2px;align-self:flex-start}
+.reply-link:hover{text-decoration:underline}
 .danger-text{color:var(--red)!important}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:14px;margin-bottom:24px}
+.stat-card{background:#fff;border:1px solid var(--border);border-radius:16px;padding:18px 20px;box-shadow:var(--shadow)}
+.stat-card .num{font-family:var(--font-display);font-size:2rem;font-weight:700;color:var(--green);line-height:1}
+.stat-card .lbl{font-size:11.5px;text-transform:uppercase;letter-spacing:.8px;color:var(--text-muted);margin-top:9px;font-weight:700}
+.stat-card.warn .num{color:var(--red)}
+.atable{border-radius:14px;overflow:hidden}
+.atable tbody tr:nth-child(even){background:#fcfbf7}
+.atable tbody tr:hover{background:var(--green-pale)}
+@media (min-width:1100px){
+  .admin-tabs{position:fixed;top:64px;left:0;bottom:0;width:240px;flex-direction:column;gap:4px;padding:20px 14px;background:var(--green);max-width:none;border-top:0}
+  .admin-tabs button{width:100%;text-align:left;padding:12px 14px;border-radius:12px;border-bottom:0;font-size:14.5px;color:rgba(255,255,255,.72)}
+  .admin-tabs button:hover{color:#fff;background:rgba(255,255,255,.08)}
+  .admin-tabs button.on{background:rgba(255,255,255,.16);color:#fff}
+  #admin-main{margin-left:240px;max-width:none;padding:36px 44px 60px}
+  #admin-main h1{font-size:2rem}
+}
 </style>
 </head>
 <body>
@@ -454,7 +473,6 @@ nav.tabs button{min-width:58px;font-size:11px;padding:6px 4px}
     <nav class="admin-tabs" id="admin-tabs">
       <button data-atab="users" class="on">Users</button>
       <button data-atab="connections">Connections</button>
-      <button data-atab="messages">Messages</button>
       <button data-atab="reports">Reports</button>
       <button data-atab="notices">Notices</button>
       <button data-atab="blocks">Blocks</button>
@@ -1706,6 +1724,7 @@ function renderThread(uid){
       ${m.replyTo ? `<div class="quote"><b>${m.replyTo.from === 'me' ? 'You' : esc(first(p))}</b>${esc(m.replyTo.text)}</div>` : ''}
       <div class="bubble ${mine ? 'me' : 'them'}" data-mid="${esc(m.id)}" data-text="${esc(m.text)}">${esc(m.text)}</div>
       <div class="meta">${esc(timeFull(m.at))} ${tick}</div>
+      ${!mine && !m.pending ? `<button type="button" class="reply-link" data-act="reply" data-mid="${esc(m.id)}" data-text="${esc(m.text)}">Reply</button>` : ''}
     </div>`;
   }).join('');
   const empty = `<div class="thread-empty">No messages yet.<div class="quick">${openers(p).map((t, i) => `<button class="chip" data-act="opener" data-i="${i}">${esc(t)}</button>`).join('')}</div></div>`;
@@ -2066,6 +2085,20 @@ function renderBlocksTable(){
       || '<tr><td colspan="3" class="hint">No blocks match this search.</td></tr>'}
     </tbody></table>`;
 }
+function statsHtml(){
+  const members = A.profiles.length;
+  const suspended = A.susp.size;
+  const deactivated = Object.values(A.accounts).filter(a => a.deactivated_at).length;
+  const connections = A.conns.filter(c => c.status === 'accepted').length;
+  const card = (n, label, warn) => `<div class="stat-card ${warn ? 'warn' : ''}"><div class="num">${n}</div><div class="lbl">${label}</div></div>`;
+  return `<div class="stats">
+    ${card(members, 'Members')}
+    ${card(members - suspended - deactivated, 'Active')}
+    ${card(suspended, 'Suspended', suspended > 0)}
+    ${card(A.reports.length, 'Open reports', A.reports.length > 0)}
+    ${card(connections, 'Connections')}
+  </div>`;
+}
 function adminRender(){
   document.querySelectorAll('#admin-tabs button').forEach(b => b.classList.toggle('on', b.dataset.atab === adminTab));
   const main = $('#admin-main');
@@ -2085,19 +2118,6 @@ function adminRender(){
           <td>${esc(adminNameOf(c.to_id))}</td>
           <td>${esc(c.status)}</td>
           <td class="aact"><button class="btn danger" data-adm="delconn" data-id="${c.id}">Delete</button></td></tr>`).join('') || '<tr><td colspan="4" class="hint">No connections yet.</td></tr>'}
-        </tbody></table>
-      </div>`;
-  } else if (adminTab === 'messages'){
-    main.innerHTML = `<h1>Messages</h1>
-      <p class="lead">The 300 most recent messages. Deleting removes the message for both people.</p>
-      <div class="panel" style="padding:0;overflow:auto">
-        <table class="atable"><thead><tr><th>When</th><th>From</th><th>To</th><th>Message</th><th></th></tr></thead><tbody>
-        ${A.msgs.map(m => `<tr>
-          <td>${esc(timeLabel(m.created_at))}</td>
-          <td>${esc(adminNameOf(m.sender_id))}</td>
-          <td>${esc(adminNameOf(m.recipient_id))}</td>
-          <td style="max-width:360px">${esc(m.text)}</td>
-          <td class="aact"><button class="btn danger" data-adm="delmsg" data-id="${m.id}">Delete</button></td></tr>`).join('') || '<tr><td colspan="5" class="hint">No messages yet.</td></tr>'}
         </tbody></table>
       </div>`;
   } else if (adminTab === 'reports'){
@@ -2163,6 +2183,7 @@ function adminRender(){
         </tbody></table>
       </div>`;
   }
+  main.insertAdjacentHTML('afterbegin', statsHtml());
 }
 async function adminAction(act, id){
   if (await adminExtra(act, id)) { await adminLoad(); adminRender(); return; }
@@ -2663,6 +2684,7 @@ document.addEventListener('click', e => {
   }
   else if (act === 'allow-location') requestLocation();
   else if (act === 'cancel-reply'){ replyDraft = null; render(); }
+  else if (act === 'reply') startReply(a.dataset.mid, a.dataset.text, 'them');
   else if (act === 'emoji-toggle'){ const pn = $('#emoji-panel'); if (pn) pn.hidden = !pn.hidden; }
   else if (act === 'report') openReport(id);
   else if (act === 'block') confirmBlock(id);
@@ -2740,6 +2762,10 @@ function confirmBlock(uid){
 document.addEventListener('input', e => {
   const el = e.target;
   if (el.id === 'gq'){ gq = el.value; render(); return; }
+  if (el.id === 'm-name'){ me.name = el.value; return; }
+  if (el.id === 'm-age'){ me.age = +el.value || 25; return; }
+  if (el.id === 'm-city'){ me.city = el.value; return; }
+  if (el.id === 'm-bio'){ me.bio = el.value; return; }
   if (el.id === 'admin-search'){ adminQuery = el.value; renderAdminTable(); return; }
   if (el.id === 'rail-search'){ railQuery = el.value; renderRailList(); return; }
   if (el.id === 'blocks-search'){ blockQuery = el.value; renderBlocksTable(); return; }
@@ -2761,6 +2787,9 @@ document.addEventListener('input', e => {
   if (f === 'ageMax'){ filters.ageMax = Math.max(+el.value || 99, filters.ageMin); updateDiscoverResults(); return; }
 });
 document.addEventListener('change', e => {
+  if (e.target.id === 'm-gender'){ me.gender = e.target.value; return; }
+  if (e.target.id === 'm-look'){ me.lookingFor = e.target.value; return; }
+  if (e.target.id === 'm-region'){ me.region = e.target.value; return; }
   if (e.target.dataset.f === 'gender'){ filters.gender = e.target.value; render(); }
   if (e.target.dataset.f === 'interest'){ filters.interest = e.target.value; render(); }
   if (e.target.dataset.f === 'region'){ filters.region = e.target.value; render(); }
