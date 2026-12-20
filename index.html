@@ -635,7 +635,7 @@ function filterPass(p, needLookingFor = true){
   if (filters.gender !== 'all' && p.gender !== filters.gender) return false;
   if (needLookingFor && p.lookingFor !== 'everyone' && p.lookingFor !== me.gender) return false;
   if (p.age < filters.ageMin || p.age > filters.ageMax) return false;
-  if (p.km != null && p.km > filters.maxKm) return false;
+  if (filters.maxKm < 500 && p.km != null && p.km > filters.maxKm) return false;
   if (filters.scope === 'nearby' && (p.km == null || p.km > NEARBY_KM)) return false;
   if (filters.scope === 'afar' && (p.km == null || p.km <= NEARBY_KM)) return false;
   return true;
@@ -1220,10 +1220,7 @@ function renderDiscover(){
   return `<h1>Discover</h1>
     <p class="lead">Browse people near you or further away. Search by name or refine with filters.</p>
     <div class="panel">
-      <div class="field">
-        <label class="label" for="f-name">Search by name</label>
-        <input type="text" id="f-name" data-f="name" value="${esc(filters.name)}" placeholder="Type a name" autocomplete="off">
-      </div>
+
       ${filtersInner()}
     </div>
     <div class="actions" style="justify-content:space-between;margin-bottom:12px"><p class="hint" id="dcount" style="margin:0"></p><div class="actions" style="margin:0"><button class="btn primary" data-act="search-people" type="button">Search</button><button class="btn quiet" data-act="clear-filters" type="button">Clear all filters</button></div></div>
@@ -1844,6 +1841,7 @@ function buildMessages(){
 function onMessagesChanged(){
   const before = dataSignature();
   buildMessages();
+  if (openThread && tab === 'messages' && unreadCountOf(openThread) > 0) markRead(openThread);
   if (dataSignature() === before) return;
   const typing = document.activeElement && ['INPUT', 'TEXTAREA'].includes(document.activeElement.tagName);
   if (typing || pointerBusy || tab === 'me'){ updateBadges(); renderRailList(); return; }
@@ -2753,7 +2751,6 @@ document.addEventListener('input', e => {
   }
   const f = el.dataset.f;
   if (!f) return;
-  if (f === 'name'){ filters.name = el.value; updateDiscoverResults(); return; }
   if (f === 'town'){ filters.town = el.value; updateDiscoverResults(); return; }
   if (f === 'maxKm'){
     filters.maxKm = +el.value;
