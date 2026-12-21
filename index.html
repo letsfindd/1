@@ -4,8 +4,16 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>letsfind</title>
-<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='14' fill='%230E5A6B'/><rect x='13' y='18' width='11' height='28' rx='2' fill='%239B1B1B'/><rect x='26.5' y='18' width='11' height='28' rx='2' fill='%23F08B5B'/><rect x='40' y='18' width='11' height='28' rx='2' fill='%230B5A36'/></svg>">
-<link rel="shortcut icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='14' fill='%230E5A6B'/><rect x='13' y='18' width='11' height='28' rx='2' fill='%239B1B1B'/><rect x='26.5' y='18' width='11' height='28' rx='2' fill='%23F08B5B'/><rect x='40' y='18' width='11' height='28' rx='2' fill='%230B5A36'/></svg>">
+<link rel="icon" type="image/svg+xml" href="favicon.svg?v=2">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=2">
+<link rel="shortcut icon" href="favicon.ico?v=2">
+<link rel="apple-touch-icon" href="apple-touch-icon.png?v=2">
+<meta name="theme-color" content="#0E5A6B">
+<meta property="og:title" content="letsfind">
+<meta property="og:description" content="Dating and connections in Ghana. Find your match now.">
+<meta property="og:type" content="website">
+<meta property="og:image" content="og-image.png?v=2">
+<meta name="twitter:card" content="summary_large_image">
 <meta name="claude:search" content="letsfind is a dating and people-connection web app. Members sign in with a username and password, discover people nearby or further away, see matches based on interests, styles, bio and personality, and send connection requests and messages. Administrators manage accounts from a separate admin screen.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@700;900&family=Outfit:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -505,13 +513,15 @@ body.no-top .topbar{display:none}
 .rail-conv{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 
 
-/* Chat header blends with the chosen chat colours */
-.thread-head{background:var(--chat-bg,#f7f3ea);color:var(--chat-text,var(--text));border-radius:14px 14px 0 0;padding:8px 10px}
-.thread-head .name,.thread-head .btn.quiet,.thread-head .dots-btn{color:var(--chat-text,var(--text))}
-.thread-head .name:hover,.thread-head .btn.quiet:hover,.thread-head .dots-btn:hover{color:var(--green);background:rgba(128,128,128,.18)}
-.thread-head .name:hover{background:none}
+/* Chat header: always dark, not affected by the chat background setting */
+.thread-head{background:#17262c;color:#fff;border-radius:14px 14px 0 0;padding:8px 10px}
+.thread-head .name,.thread-head .btn.quiet,.thread-head .dots-btn{color:#fff}
+.thread-head .btn.quiet:hover,.thread-head .dots-btn:hover{color:var(--gold);background:rgba(255,255,255,.12)}
+.thread-head .name:hover{color:var(--gold);background:none}
 .thread-head .pstatus.off{color:#ff8a80}
 .thread-head .pstatus.on{color:#4cd08a}
+/* Doodle pattern on the chat background */
+.thread,.cs-preview{background-color:var(--chat-bg,#f7f3ea);background-image:var(--chat-pat,none);background-size:260px 260px}
 .thread{border-radius:0}
 @media (max-width:639px){.thread-head{padding:8px 10px}}
 /* Close button for the chat settings pop-up */
@@ -1948,7 +1958,7 @@ function renderThread(uid){
   const composer = blocked
     ? '<div class="blocked-note">Messages are turned off while this chat is blocked.</div>'
     : waComposer(uid);
-  return `<div class="thread-head" style="${chatStyle()}">
+  return `<div class="thread-head">
       <button class="btn quiet" data-act="back">Back</button>
       <div class="avatar" style="width:38px;height:38px;font-size:13px;background:${tone(uid)};color:${toneInk(uid)}">${initials(p.name)}</div>
       <div class="who"><button class="name" data-act="profile" data-id="${uid}">${blocked ? '🚫 ' : ''}${esc(p.name)}</button>${matchBadge(p)}</div>
@@ -3024,12 +3034,41 @@ const CHAT_WEIGHTS = {reg:['Regular',400], med:['Medium',500], bold:['Bold',700]
 let chatCs = {bg:'cream', me:'teal', them:'white', size:'md', font:'sans', weight:'reg', style:'normal'};
 try { chatCs = Object.assign(chatCs, JSON.parse(localStorage.getItem('lf_chat_cs') || '{}')); } catch (e) {}
 function saveChatCs(){ try { localStorage.setItem('lf_chat_cs', JSON.stringify(chatCs)); } catch (e) {} }
+
+/* ---------- Doodle pattern for the chat background ---------- */
+function chatPattern(dark){
+  const c = dark ? "stroke='#ffffff' stroke-opacity='.1'" : "stroke='#0E5A6B' stroke-opacity='.12'";
+  const g = (x, y, r, inner) => `<g transform='translate(${x} ${y}) rotate(${r})'>${inner}</g>`;
+  const heart = "<path d='M0 9C-15 -2-13 -13-5 -13C-2 -13 0 -11 0 -8C0 -11 2 -13 5 -13C13 -13 15 -2 0 9z'/>";
+  const star = "<path d='M0 -10Q1 -1 10 0Q1 1 0 10Q-1 1 -10 0Q-1 -1 0 -10z'/>";
+  const smile = "<circle r='12'/><circle cx='-4' cy='-3' r='1' /><circle cx='4' cy='-3' r='1'/><path d='M-6 3Q0 10 6 3'/>";
+  const bubble = "<path d='M-13 -9H13V7H2L-6 14V7H-13z'/><path d='M-7 -3H7M-7 2H3'/>";
+  const note = "<circle cx='-5' cy='9' r='4'/><circle cx='9' cy='6' r='4'/><path d='M-1 9V-10L13 -13V6'/>";
+  const flower = "<circle r='3'/><circle cy='-8' r='5'/><circle cy='8' r='5'/><circle cx='8' cy='0' r='5'/><circle cx='-8' cy='0' r='5'/>";
+  const camera = "<path d='M-14 -7H-7L-4 -12H4L7 -7H14V11H-14z'/><circle cy='2' r='5'/>";
+  const cup = "<path d='M-11 -6H9V8Q9 13 4 13H-6Q-11 13 -11 8z'/><path d='M9 -3H13Q16 -3 16 1Q16 5 9 5'/><path d='M-6 -12Q-3 -15 -6 -18M2 -12Q5 -15 2 -18'/>";
+  const pin = "<path d='M0 14C-10 3 -11 -2 -11 -5A11 11 0 0 1 11 -5C11 -2 10 3 0 14z'/><circle cy='-5' r='4'/>";
+  const mail = "<rect x='-13' y='-9' width='26' height='18' rx='3'/><path d='M-13 -8L0 2L13 -8'/>";
+  const bolt = "<path d='M3 -13L-8 3H0L-3 13L9 -3H1z'/>";
+  const ring = "<circle r='5'/>";
+  const plus = "<path d='M-6 0H6M0 -6V6'/>";
+  const items = [
+    g(38,38,-15,heart), g(118,30,0,star), g(190,44,0,ring), g(224,34,10,smile),
+    g(62,108,-8,bubble), g(150,98,12,note), g(214,118,0,flower), g(24,122,0,plus),
+    g(36,188,-6,camera), g(110,178,6,cup), g(178,196,0,pin), g(228,204,-10,mail),
+    g(78,236,12,bolt), g(150,236,-12,heart), g(206,248,0,star), g(112,128,0,ring),
+    g(246,160,0,plus), g(14,232,0,ring), g(184,150,0,ring), g(88,66,0,plus)
+  ].join('');
+  const svg = `<svg xmlns='http://www.w3.org/2000/svg' width='260' height='260' viewBox='0 0 260 260'><g fill='none' ${c} stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'>${items}</g></svg>`;
+  return 'url(data:image/svg+xml,' + encodeURIComponent(svg).replace(/'/g, '%27').replace(/\(/g, '%28').replace(/\)/g, '%29') + ')';
+}
 function chatStyle(){
   const bg = CHAT_BGS[chatCs.bg] || CHAT_BGS.cream;
   const me = BUB_ME[chatCs.me] || BUB_ME.teal;
   const them = BUB_THEM[chatCs.them] || BUB_THEM.white;
   return [
     `--chat-bg:${bg[1]}`,
+    `--chat-pat:${chatPattern(!!bg[2])}`,
     `--chat-text:${bg[2] ? '#e9edf0' : '#1c1c1a'}`,
     `--bub-me:${me[1]}`,
     `--bub-them:${them[1]}`,
