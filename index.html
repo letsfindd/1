@@ -2350,26 +2350,22 @@ function adminRender(){
         </tbody></table>
       </div>`;
   } else if (adminTab === 'reports'){
-    const groups = {};
-    A.reports.forEach(r => { (groups[r.target_id] = groups[r.target_id] || []).push(r); });
-    const rows = Object.keys(groups).sort((a, b) => groups[b].length - groups[a].length);
+    const list = [...A.reports].sort((x, y) => tsOf(y) - tsOf(x));
     main.innerHTML = `<h1>Reports</h1>
-      <p class="lead">Open reports, grouped by member. Warn the member, suspend the account with a reason, or dismiss the reports.</p>
+      <p class="lead">Open reports. View the chat the reporter attached, warn or suspend the member, or tick the report as fixed. The attached chat is deleted from the report as soon as it is resolved.</p>
       <div class="panel" style="padding:0;overflow:auto">
-        <table class="atable"><thead><tr><th>Member</th><th>Reports</th><th>Reasons</th><th></th></tr></thead><tbody>
-        ${rows.map(uid => {
-          const list = groups[uid];
-          const reasons = [...new Set(list.map(r => r.reason))].join(', ');
-          return `<tr>
-            <td>${esc(adminNameOf(uid))}</td>
-            <td><b>${list.length}</b></td>
-            <td style="max-width:300px">${esc(reasons)}</td>
-            <td class="aact">
-              <button class="btn quiet" data-adm="warn" data-id="${uid}">Warn</button>
-              <button class="btn danger" data-adm="suspend" data-id="${uid}">Suspend</button>
-              <button class="btn quiet" data-adm="dismiss" data-id="${uid}">Dismiss</button>
-            </td></tr>`;
-        }).join('') || '<tr><td colspan="4" class="hint">No open reports.</td></tr>'}
+        <table class="atable"><thead><tr><th>Reported member</th><th>Reported by</th><th>Reason</th><th>Chat</th><th></th></tr></thead><tbody>
+        ${list.map(r => `<tr>
+          <td>${esc(adminNameOf(r.target_id))}<br><span class="hint">${esc(timeLabel(new Date(tsOf(r))))}</span></td>
+          <td>${esc(adminNameOf(r.reporter_id))}</td>
+          <td style="max-width:260px">${esc(r.reason || '')}${r.details ? `<br><span class="hint">${esc(r.details)}</span>` : ''}</td>
+          <td>${(r.chat || []).length ? `<button class="btn quiet" data-adm="rep-chat" data-id="${r.id}">View chat (${r.chat.length})</button>` : '<span class="hint">None</span>'}</td>
+          <td class="aact" style="white-space:normal">
+            <button class="btn primary" data-adm="rep-fixed" data-id="${r.id}">✓ Mark fixed</button>
+            <button class="btn quiet" data-adm="warn" data-id="${r.target_id}">Warn</button>
+            <button class="btn danger" data-adm="suspend" data-id="${r.target_id}">Suspend</button>
+            <button class="btn quiet" data-adm="rep-dismiss" data-id="${r.id}">Dismiss</button>
+          </td></tr>`).join('') || '<tr><td colspan="5" class="hint">No open reports.</td></tr>'}
         </tbody></table>
       </div>`;
   } else if (adminTab === 'blocks'){
@@ -2564,11 +2560,30 @@ function openReport(uid){
       <textarea id="rep-details" rows="3" maxlength="500"></textarea></div>`,
     [{label:'Send report', cls:'primary', fn:() => submitReport(uid)}, {label:'Cancel', fn:() => {}}]);
 }
-function submitReport(uid){
+// The conversation between the reporter and the reported member (last 100 messages), copied into the report.
+// Photos, voice notes and documents are noted by type only. The admin removes this copy when the report is resolved.
+async function chatEvidence(uid){
+  const label = r => r.text || (r.audio ? '[Voice message]' : r.image ? '[Photo]' : r.file ? '[Document: ' + (r.file_name || 'file') + ']' : '');
+  try {
+    const [a, b] = await Promise.all([
+      db.collection('messages').where('sender_id', '==', meUid).where('recipient_id', '==', uid).get(),
+      db.collection('messages').where('sender_id', '==', uid).where('recipient_id', '==', meUid).get()
+    ]);
+    return [...a.docs, ...b.docs].map(d => d.data())
+      .sort((x, y) => tsOf(x) - tsOf(y)).slice(-100)
+      .map(r => ({from: r.sender_id, text: String(label(r)).slice(0, 500), at: tsOf(r)}));
+  } catch (e) {
+    return (msgs[uid] || []).filter(m => !m.pending).slice(-100)
+      .map(m => ({from: m.from === 'me' ? meUid : uid, text: String(previewText(m)).slice(0, 500), at: m.at}));
+  }
+}
+async function submitReport(uid){
   const reason = $('#rep-reason').value;
   const details = $('#rep-details').value.trim().slice(0, 500);
+  toast('Sending report…');
+  const chat = await chatEvidence(uid);
   run(() => db.collection('reports').add({
-    reporter_id: meUid, target_id: uid, reason, details, status: 'open', created_at: serverTime()
+    reporter_id: meUid, target_id: uid, reason, details, status: 'open', chat, created_at: serverTime()
   }), 'Report sent. Thank you.');
 }
 
@@ -2576,7 +2591,7 @@ function submitReport(uid){
 async function resolveReports(uid, status){
   const snap = await db.collection('reports').where('target_id', '==', uid).where('status', '==', 'open').get();
   const batch = db.batch();
-  snap.docs.forEach(d => batch.update(d.ref, {status}));
+  snap.docs.forEach(d => batch.update(d.ref, {status, chat: firebase.firestore.FieldValue.delete()}));
   await batch.commit();
 }
 function openWarnModal(uid){
@@ -2657,7 +2672,28 @@ async function sendAdminMsg(uid){
   } catch (e) { toast(friendly(e)); }
   await adminLoad(); adminRender();
 }
+function openReportChat(id){
+  const r = A.reports.find(x => x.id === id);
+  if (!r) return;
+  const rows = (r.chat || []).map(m => {
+    const mine = m.from === r.reporter_id;
+    return `<div style="display:flex;justify-content:${mine ? 'flex-end' : 'flex-start'};margin-bottom:8px">
+      <div style="max-width:80%;background:${mine ? 'var(--green-pale)' : 'var(--warm-gray)'};border-radius:12px;padding:8px 12px;font-size:13.5px;word-break:break-word">
+        <b style="font-size:12px;color:var(--green)">${esc(adminNameOf(m.from))}</b> <span class="hint" style="font-size:11px">${esc(timeFull(m.at))}</span><br>${esc(m.text || '')}
+      </div></div>`;
+  }).join('') || '<p class="hint">No messages were attached.</p>';
+  modal(`Chat: ${adminNameOf(r.reporter_id)} and ${adminNameOf(r.target_id)}`,
+    `<p class="hint" style="margin-bottom:12px">Reported by ${esc(adminNameOf(r.reporter_id))} (right). Last ${(r.chat || []).length} messages. Photos, voice notes and documents show by type only.</p>
+     <div style="max-height:55vh;overflow:auto">${rows}</div>`,
+    [{label:'Mark fixed and delete this chat', cls:'primary', fn:() => adminAction('rep-fixed', id)}, {label:'Close', fn:() => {}}]);
+}
 async function adminExtra(act, id){
+  if (act === 'rep-chat'){ openReportChat(id); return true; }
+  if (act === 'rep-fixed' || act === 'rep-dismiss'){
+    await db.collection('reports').doc(id).update({status: act === 'rep-fixed' ? 'fixed' : 'dismissed', chat: firebase.firestore.FieldValue.delete()});
+    toast(act === 'rep-fixed' ? 'Report marked fixed. Chat deleted.' : 'Report dismissed. Chat deleted.');
+    return true;
+  }
   if (act === 'msg-user'){ openAdminMsgModal(id); return true; }
   if (act === 'details'){ openDetails(id); return true; }
   if (act === 'suspend'){ openSuspendModal(id); return true; }
