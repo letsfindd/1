@@ -390,19 +390,19 @@ nav.tabs button{min-width:58px;font-size:11px;padding:6px 4px}
 .fwd-item{display:flex;align-items:center;gap:10px;background:#fff;border:1px solid var(--border);border-radius:12px;padding:8px 10px;cursor:pointer;font-size:14px;text-align:left;width:100%}
 .fwd-item:hover{border-color:var(--green)}
 .wa-row{display:flex;align-items:flex-end;gap:8px;margin-top:8px}
-.wa-pill{flex:1;display:flex;align-items:center;gap:2px;background:#202c33;border-radius:26px;padding:5px 6px 5px 6px;min-height:52px;min-width:0}
-.wa-pill input{flex:1;background:transparent;border:0;outline:none;color:#e9edef;font-size:16px;padding:8px 6px;min-width:0}
-.wa-pill input::placeholder{color:#8696a0}
-.wa-ic{background:none;border:0;color:#8696a0;width:40px;height:40px;border-radius:50%;display:flex;align-items:center;justify-content:center;cursor:pointer;flex:none;padding:0}
-.wa-ic:hover{color:#e9edef}
+.wa-pill{flex:1;display:flex;align-items:center;gap:2px;background:#fff;border:1.5px solid var(--border);border-radius:26px;padding:5px 6px;min-height:52px;min-width:0}
+.wa-pill input{flex:1;background:transparent;border:0;outline:none;color:var(--ink);font-size:16px;padding:8px 6px;min-width:0}
+.wa-pill input::placeholder{color:var(--text-muted)}
+.wa-ic{background:none;border:0;color:var(--text-muted);width:40px;height:40px;border-radius:50%;display:flex;align-items:center;justify-content:center;cursor:pointer;flex:none;padding:0}
+.wa-ic:hover{color:var(--green)}
 .wa-ic svg,.wa-mic svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-.wa-mic{width:52px;height:52px;border-radius:50%;background:#fff;border:0;display:flex;align-items:center;justify-content:center;cursor:pointer;flex:none;box-shadow:0 2px 10px rgba(0,0,0,.22);touch-action:none;color:#111b21;padding:0;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.wa-mic{width:52px;height:52px;border-radius:50%;background:var(--green);border:0;display:flex;align-items:center;justify-content:center;cursor:pointer;flex:none;box-shadow:0 2px 10px rgba(0,0,0,.15);touch-action:none;color:#fff;padding:0;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 .wa-mic svg{width:24px;height:24px}
-.wa-mic.is-send{background:#00a884;color:#fff}
-.wa-mic.recording{background:#00a884;color:#fff;box-shadow:0 0 0 10px rgba(0,168,132,.25)}
-.wa-rec{flex:1;display:flex;align-items:center;gap:12px;background:#202c33;border-radius:26px;padding:0 18px;min-height:52px;color:#e9edef;min-width:0}
-.wa-rec .rec-time{color:#e9edef;font-weight:600;font-variant-numeric:tabular-nums}
-.wa-slide{flex:1;text-align:center;color:#8696a0;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wa-mic.is-send{background:var(--green);color:#fff}
+.wa-mic.recording{background:var(--green);color:#fff;box-shadow:0 0 0 10px rgba(46,91,78,.25)}
+.wa-rec{flex:1;display:flex;align-items:center;gap:12px;background:#fff;border:1.5px solid var(--border);border-radius:26px;padding:0 18px;min-height:52px;color:var(--ink);min-width:0}
+.wa-rec .rec-time{color:var(--ink);font-weight:600;font-variant-numeric:tabular-nums}
+.wa-slide{flex:1;text-align:center;color:var(--text-muted);font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .wa-slide.cancel{color:#ff6b6b;font-weight:600}
 .msg-img{display:block;max-width:240px;width:100%;border-radius:10px;margin-bottom:4px}
 .doc-card{display:flex;align-items:center;gap:10px;background:rgba(0,0,0,.05);border-radius:10px;padding:10px 12px;margin-bottom:4px;color:inherit;text-decoration:none;min-width:200px}
@@ -414,6 +414,36 @@ nav.tabs button{min-width:58px;font-size:11px;padding:6px 4px}
 .media-broken,.media-empty{display:none;font-style:italic;font-size:13px;opacity:.85}
 .msg-img.broken + .media-broken{display:block}
 .media-empty{display:block}
+.msg-img{cursor:zoom-in}
+.vp{display:flex;align-items:center;gap:10px;min-width:220px;padding:2px 0}
+.vp-play{width:38px;height:38px;border-radius:50%;border:0;display:flex;align-items:center;justify-content:center;flex:none;cursor:pointer;padding:0}
+.vp-play svg{width:18px;height:18px;fill:currentColor}
+.bubble.me .vp-play{background:#fff;color:var(--green)}
+.bubble.them .vp-play{background:var(--green);color:#fff}
+.vp-wave{display:flex;align-items:center;gap:2px;height:30px;flex:1}
+.vp-wave i{display:block;width:3px;border-radius:2px;background:currentColor;opacity:.35}
+.vp-wave i.lit{opacity:1}
+.vp-time{font-size:12px;font-variant-numeric:tabular-nums;opacity:.85;min-width:34px;text-align:right}
+.lightbox{position:fixed;inset:0;background:rgba(0,0,0,.92);display:flex;align-items:center;justify-content:center;z-index:800;padding:20px}
+.lightbox[hidden]{display:none!important}
+.lightbox img{max-width:100%;max-height:100%;object-fit:contain;border-radius:8px}
+.lb-close{position:absolute;top:16px;right:16px;background:rgba(255,255,255,.15);border:0;color:#fff;width:40px;height:40px;border-radius:50%;font-size:20px;cursor:pointer}
+.msg-pop{position:fixed;z-index:700;display:flex;align-items:center;gap:4px;background:#fff;border:1px solid var(--border);border-radius:999px;padding:6px;box-shadow:0 10px 30px rgba(0,0,0,.18)}
+.mp-btn{display:flex;align-items:center;gap:6px;background:none;border:0;border-radius:999px;padding:8px 12px;font-size:13px;font-weight:600;color:var(--text-mid);cursor:pointer;white-space:nowrap}
+.mp-btn svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.mp-btn:hover{background:var(--green-pale);color:var(--green)}
+.mp-btn.danger{color:var(--red)}
+.mp-btn.danger:hover{background:var(--red-pale);color:var(--red)}
+.fwd-search{position:relative;margin-bottom:12px}
+.fwd-search input{width:100%;padding:12px 14px 12px 42px;border-radius:14px;border:1.5px solid var(--border);background:#fff;font-size:14px;outline:none}
+.fwd-search svg{position:absolute;left:14px;top:50%;transform:translateY(-50%);width:18px;height:18px;fill:none;stroke:var(--text-muted);stroke-width:2}
+.fwd-row{display:flex;align-items:center;gap:12px;width:100%;background:#fff;border:1px solid var(--border);border-radius:14px;padding:9px 12px;margin-bottom:6px;cursor:pointer;text-align:left}
+.fwd-row:hover{border-color:var(--green)}
+.fwd-row.on{border-color:var(--green);background:var(--green-pale)}
+.fwd-name{flex:1;font-weight:600;font-size:14.5px}
+.fwd-check{width:24px;height:24px;border-radius:50%;border:1.5px solid var(--border);display:flex;align-items:center;justify-content:center;font-size:13px;color:#fff;flex:none}
+.fwd-row.on .fwd-check{background:var(--green);border-color:var(--green)}
+.fwd-list{max-height:50vh;overflow:auto}
 </style>
 </head>
 <body>
@@ -587,6 +617,7 @@ nav.tabs button{min-width:58px;font-size:11px;padding:6px 4px}
   </div>
 </div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
+<div class="lightbox" id="lightbox" hidden><button type="button" class="lb-close" id="lb-close" aria-label="Close">✕</button><img id="lb-img" alt="Photo"></div>
 <input type="file" id="file-photo" accept="image/*" hidden>
 <input type="file" id="file-camera" accept="image/*" capture="environment" hidden>
 <input type="file" id="file-doc" accept=".pdf,.doc,.docx,.txt,.xls,.xlsx,.ppt,.pptx,.zip" hidden>
@@ -1585,7 +1616,6 @@ const EMOJI_LIST = [
   ["🎯", "target,goal,aim"],
   ["🎶", "music,notes,song"],
   ["🎵", "music,note,song"],
-  ["🎤", "microphone,sing,karaoke"],
   ["🎧", "headphones,music,listen"],
   ["🎸", "guitar,music,rock"],
   ["🎹", "piano,keys,music"],
@@ -1816,7 +1846,7 @@ function renderThread(uid){
     return `<div class="msg-wrap ${mine ? 'me' : 'them'}">
       ${m.replyTo ? `<div class="quote"><b>${m.replyTo.from === 'me' ? 'You' : esc(first(p))}</b>${esc(m.replyTo.text)}</div>` : ''}
       ${m.forwarded ? '<div class="fwd-label">↪ Forwarded</div>' : ''}
-      <div class="bubble ${mine ? 'me' : 'them'}" data-mid="${esc(m.id)}" data-text="${esc(previewText(m))}">${m.image ? `<img class="msg-img" src="${m.image}" alt="Photo" onerror="this.classList.add('broken')"><span class="media-broken">📷 Photo could not be shown</span>` : ''}${m.file ? `<a class="doc-card" href="${m.file}" download="${esc(m.fileName || 'document')}"><span class="doc-ico">📄</span><span class="doc-name">${esc(m.fileName || 'Document')}</span></a>` : ''}${m.audio ? `<audio class="voice-player" controls preload="metadata" src="${m.audio}"></audio>` : ''}${m.text ? esc(m.text) : ''}${!m.text && !m.image && !m.file && !m.audio ? '<span class="media-empty">Message could not be loaded</span>' : ''}</div>
+      <div class="bubble ${mine ? 'me' : 'them'}" data-mid="${esc(m.id)}" data-text="${esc(previewText(m))}">${m.image ? `<img class="msg-img" src="${m.image}" alt="Photo" onerror="this.classList.add('broken')"><span class="media-broken">📷 Photo could not be shown</span>` : ''}${m.file ? `<a class="doc-card" href="${m.file}" download="${esc(m.fileName || 'document')}"><span class="doc-ico">📄</span><span class="doc-name">${esc(m.fileName || 'Document')}</span></a>` : ''}${m.audio ? voiceHtml(m) : ''}${m.text ? esc(m.text) : ''}${!m.text && !m.image && !m.file && !m.audio ? '<span class="media-empty">Message could not be loaded</span>' : ''}</div>
       <div class="meta">${esc(timeFull(m.at))} ${tick}</div>
       ${!m.pending ? `<div class="msg-actions"><button type="button" class="dots-btn" data-act="msg-menu" data-mid="${esc(m.id)}" data-mine="${mine ? 1 : 0}" aria-label="Message options">⋮</button></div>` : ''}
     </div>`;
@@ -1960,7 +1990,7 @@ function onMessagesChanged(){
   if (openThread && tab === 'messages' && unreadCountOf(openThread) > 0) markRead(openThread);
   if (dataSignature() === before) return;
   const typing = document.activeElement && ['INPUT', 'TEXTAREA'].includes(document.activeElement.tagName);
-  if (typing || pointerBusy || tab === 'me'){ updateBadges(); renderRailList(); return; }
+  if (typing || pointerBusy || mediaPlaying() || tab === 'me'){ updateBadges(); renderRailList(); return; }
   render();
 }
 function startMessageListeners(){
@@ -2637,7 +2667,7 @@ const ICON_SEND = '<svg viewBox="0 0 24 24"><path d="M3 11.5 21 3l-5.5 18-3.5-7.
 function previewText(m){
   if (!m) return '';
   if (m.text) return m.text;
-  if (m.audio) return '🎤 Voice note';
+  if (m.audio) return 'Voice message';
   if (m.image) return '📷 Photo';
   if (m.file) return '📄 ' + (m.fileName || 'Document');
   return '';
@@ -2798,36 +2828,70 @@ function sendAttachment(uid, extra){
   });
 }
 
-/* ---------- Message options: reply, forward, delete ---------- */
-function findMessage(mid){ return Object.values(msgs).flat().find(x => x.id === mid); }
-function openMessageMenu(mid, mine){
+/* ---------- Three-dot menu: small oval next to the message ---------- */
+const ICON_REPLY = '<svg viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5V20"/></svg>';
+const ICON_FWD = '<svg viewBox="0 0 24 24"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5A5.5 5.5 0 0 0 4 14.5V20"/></svg>';
+const ICON_TRASH = '<svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>';
+let popMenu = null;
+function closeMsgPop(){ if (popMenu){ popMenu.remove(); popMenu = null; } }
+function openMsgPop(btn, mid, mine){
+  closeMsgPop();
   const m = findMessage(mid);
   if (!m) return;
   const blocked = rel[openThread] === 'blocked';
-  const buttons = [];
-  if (!blocked) buttons.push({label:'Reply', fn:() => startReply(mid, m.text || '🎤 Voice note', m.from)});
-  buttons.push({label:'Forward', fn:() => openForwardModal(mid)});
-  buttons.push({label:'Delete', cls:'danger', fn:() => openDeleteModal(mid, mine)});
-  buttons.push({label:'Cancel', fn:() => {}});
-  modal('Message options', `<p class="hint">${esc((m.text || '🎤 Voice note').slice(0, 120))}</p>`, buttons);
+  const el = document.createElement('div');
+  el.className = 'msg-pop';
+  el.innerHTML = [
+    !blocked ? `<button type="button" class="mp-btn" data-pop="reply" data-mid="${esc(mid)}">${ICON_REPLY}<span>Reply</span></button>` : '',
+    `<button type="button" class="mp-btn" data-pop="forward" data-mid="${esc(mid)}">${ICON_FWD}<span>Forward</span></button>`,
+    `<button type="button" class="mp-btn danger" data-pop="delete" data-mid="${esc(mid)}" data-mine="${mine ? 1 : 0}">${ICON_TRASH}<span>Delete</span></button>`
+  ].join('');
+  document.body.appendChild(el);
+  const r = btn.getBoundingClientRect();
+  const w = el.offsetWidth, h = el.offsetHeight;
+  let left = r.left + r.width / 2 - w / 2;
+  left = Math.max(8, Math.min(left, window.innerWidth - w - 8));
+  let top = r.top - h - 8;
+  if (top < 8) top = r.bottom + 8;
+  el.style.left = left + 'px';
+  el.style.top = top + 'px';
+  popMenu = el;
+}
+
+/* ---------- Message options: reply, forward, delete ---------- */
+function findMessage(mid){ return Object.values(msgs).flat().find(x => x.id === mid); }
+let fwdSel = new Set(), fwdMid = null;
+function fwdListHtml(q){
+  const t = (q || '').trim().toLowerCase();
+  const people = PEOPLE.filter(p => rel[p.id] === 'connected' && (!t || p.name.toLowerCase().includes(t)));
+  return people.map(p => `<button type="button" class="fwd-row ${fwdSel.has(p.id) ? 'on' : ''}" data-fwdsel="${p.id}">
+      <span class="avatar" style="width:36px;height:36px;font-size:12px;background:${tone(p.id)};color:${toneInk(p.id)}">${initials(p.name)}</span>
+      <span class="fwd-name">${esc(p.name)}</span>
+      <span class="fwd-check">${fwdSel.has(p.id) ? '✓' : ''}</span>
+    </button>`).join('') || '<p class="hint" style="padding:10px">No connected members match that search.</p>';
 }
 function openForwardModal(mid){
-  const people = PEOPLE.filter(p => rel[p.id] === 'connected');
-  const list = people.length
-    ? people.map(p => `<button type="button" class="fwd-item" data-fwd="${p.id}" data-mid="${esc(mid)}"><span class="avatar" style="width:32px;height:32px;font-size:11px;background:${tone(p.id)};color:${toneInk(p.id)}">${initials(p.name)}</span>${esc(p.name)}</button>`).join('')
-    : '<p class="hint">You have no connections to forward to yet.</p>';
-  modal('Forward to', `<div class="fwd-list">${list}</div>`, [{label:'Cancel', fn:() => {}}]);
+  fwdMid = mid; fwdSel = new Set();
+  modal('Forward to', `
+    <div class="fwd-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/></svg>
+      <input type="search" id="fwd-search" placeholder="Search connections" autocomplete="off"></div>
+    <div class="fwd-list" id="fwd-list">${fwdListHtml('')}</div>`,
+    [{label:'Forward', cls:'primary', fn:sendForwards}, {label:'Cancel', fn:() => {}}]);
 }
-function forwardMessage(mid, toUid){
+function sendForwards(){
+  const ids = [...fwdSel];
+  if (!ids.length){ toast('Choose at least one connected member'); return; }
+  ids.forEach(uid => forwardMessage(fwdMid, uid, true));
+  toast(ids.length === 1 ? `Forwarded to ${first(person(ids[0]))}` : `Forwarded to ${ids.length} people`);
+}
+function forwardMessage(mid, toUid, quiet){
   const m = findMessage(mid);
-  if (!m || rel[toUid] !== 'connected'){ toast('Choose a connected member to forward to'); return; }
+  if (!m || rel[toUid] !== 'connected'){ if (!quiet) toast('Choose a connected member to forward to'); return; }
   const data = {sender_id: meUid, recipient_id: toUid, text: m.text || '', is_read: false, forwarded: true, created_at: serverTime()};
   if (m.audio){ data.audio = m.audio; data.audio_secs = m.secs || 0; }
   if (m.image){ data.image = m.image; }
   if (m.file){ data.file = m.file; data.file_name = m.fileName || 'document'; data.file_type = m.fileType || 'application/octet-stream'; }
-  db.collection('messages').add(data)
-    .then(() => toast(`Forwarded to ${first(person(toUid))}`))
-    .catch(e => toast(friendly(e)));
+  db.collection('messages').add(data).catch(e => toast(friendly(e)));
 }
 
 /* ---------- Delete messages ---------- */
@@ -2864,6 +2928,39 @@ async function deleteMessage(mid, everyone){
   }
   removeLocalMessage(mid);
 }
+
+/* ---------- Voice message player ---------- */
+const ICON_PLAY = '<svg viewBox="0 0 24 24"><path d="M8 5.5v13l10-6.5z"/></svg>';
+const ICON_PAUSE = '<svg viewBox="0 0 24 24"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg>';
+function voiceHtml(m){
+  const seed = [...String(m.id)].reduce((a, c) => a + c.charCodeAt(0), 0);
+  const bars = Array.from({length: 30}, (_, i) => `<i style="height:${6 + (Math.imul(seed, i + 7) >>> 0) % 18}px"></i>`).join('');
+  return `<div class="vp" data-mid="${esc(m.id)}" data-secs="${m.secs || 0}">
+    <button type="button" class="vp-play" data-act="vp-toggle" data-mid="${esc(m.id)}" aria-label="Play voice message">${ICON_PLAY}</button>
+    <div class="vp-wave">${bars}</div>
+    <span class="vp-time">${fmtSecs(m.secs || 0)}</span>
+    <audio id="au-${esc(m.id)}" preload="metadata" src="${m.audio}"></audio>
+  </div>`;
+}
+function toggleVoice(mid){
+  const au = document.getElementById('au-' + mid);
+  if (!au) return;
+  document.querySelectorAll('audio[id^="au-"]').forEach(x => { if (x !== au && !x.paused) x.pause(); });
+  if (au.paused) au.play().catch(() => toast('Could not play this voice message')); else au.pause();
+}
+function updateVoice(au){
+  const box = au.closest('.vp');
+  if (!box) return;
+  const dur = au.duration && isFinite(au.duration) ? au.duration : (Number(box.dataset.secs) || 0);
+  const p = dur ? Math.min(1, au.currentTime / dur) : 0;
+  const lit = Math.round(p * 30);
+  box.querySelectorAll('.vp-wave i').forEach((b, i) => b.classList.toggle('lit', i < lit));
+  box.querySelector('.vp-play').innerHTML = au.paused ? ICON_PLAY : ICON_PAUSE;
+  box.querySelector('.vp-time').textContent = fmtSecs(Math.floor(au.paused ? dur : Math.max(0, dur - au.currentTime)));
+}
+['timeupdate', 'play', 'pause', 'ended', 'loadedmetadata'].forEach(ev =>
+  document.addEventListener(ev, e => { if (e.target && e.target.id && e.target.id.startsWith('au-')) updateVoice(e.target); }, true));
+function mediaPlaying(){ return !!document.querySelector('audio[id^="au-"]:not([paused])'); }
 
 /* ---------- Voice notes ---------- */
 let recState = null;
@@ -3079,6 +3176,27 @@ document.addEventListener('submit', e => {
 });
 
 document.addEventListener('click', e => {
+  const pop = e.target.closest('[data-pop]');
+  if (pop){
+    const pmid = pop.dataset.mid, kind = pop.dataset.pop, mine = pop.dataset.mine === '1';
+    closeMsgPop();
+    if (kind === 'reply'){ const pm = findMessage(pmid); if (pm) startReply(pmid, previewText(pm), pm.from); }
+    if (kind === 'forward') openForwardModal(pmid);
+    if (kind === 'delete') openDeleteModal(pmid, mine);
+    return;
+  }
+  if (popMenu && !e.target.closest('.msg-pop') && !e.target.closest('[data-act="msg-menu"]')) closeMsgPop();
+  const fsel = e.target.closest('[data-fwdsel]');
+  if (fsel){
+    const uid = fsel.dataset.fwdsel;
+    if (fwdSel.has(uid)) fwdSel.delete(uid); else fwdSel.add(uid);
+    const fl = $('#fwd-list');
+    if (fl) fl.innerHTML = fwdListHtml($('#fwd-search') ? $('#fwd-search').value : '');
+    return;
+  }
+  const lbImg = e.target.closest('img.msg-img');
+  if (lbImg && !lbImg.classList.contains('broken')){ $('#lb-img').src = lbImg.src; $('#lightbox').hidden = false; return; }
+  if (e.target.closest('#lightbox')){ $('#lightbox').hidden = true; return; }
   const wm = e.target.closest('#wa-mic');
   if (wm && wm.classList.contains('is-send')){
     const inp = $('#msg-in');
@@ -3154,12 +3272,13 @@ document.addEventListener('click', e => {
   else if (act === 'pin') togglePin(id);
   else if (act === 'voice-start') startVoice(openThread);
   else if (act === 'attach') openAttachMenu();
+  else if (act === 'vp-toggle') toggleVoice(a.dataset.mid);
   else if (act === 'camera') $('#file-camera').click();
   else if (act === 'voice-cancel') stopVoice('cancel');
   else if (act === 'voice-send') stopVoice('send');
   else if (act === 'reply') startReply(a.dataset.mid, a.dataset.text, 'them');
   else if (act === 'del-msg') openDeleteModal(a.dataset.mid, a.dataset.mine === '1');
-  else if (act === 'msg-menu') openMessageMenu(a.dataset.mid, a.dataset.mine === '1');
+  else if (act === 'msg-menu') openMsgPop(a, a.dataset.mid, a.dataset.mine === '1');
   else if (act === 'emoji-toggle'){ const pn = $('#emoji-panel'); if (pn) pn.hidden = !pn.hidden; }
   else if (act === 'report') openReport(id);
   else if (act === 'block') confirmBlock(id);
@@ -3240,6 +3359,7 @@ function confirmBlock(uid){
 
 document.addEventListener('input', e => {
   const el = e.target;
+  if (el.id === 'fwd-search'){ const fl = $('#fwd-list'); if (fl) fl.innerHTML = fwdListHtml(el.value); return; }
   if (el.id === 'msg-in'){
     const b = $('#wa-mic');
     const has = !!el.value.trim();
