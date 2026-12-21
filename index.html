@@ -1948,7 +1948,9 @@ function buildMessages(){
   list.forEach(r => {
     const other = r.sender_id === meUid ? r.recipient_id : r.sender_id;
     const from = r.sender_id === meUid ? 'me' : 'them';
-    (msgs[other] = msgs[other] || []).push({id: r.id, from, text: r.text, at: tsOf(r), read: !!r.is_read, replyTo: r.reply_to || null});
+    (msgs[other] = msgs[other] || []).push({id: r.id, from, text: r.text || '', at: tsOf(r), read: !!r.is_read,
+      replyTo: r.reply_to || null, audio: r.audio || null, secs: r.audio_secs || 0, forwarded: !!r.forwarded,
+      image: r.image || null, file: r.file || null, fileName: r.file_name || '', fileType: r.file_type || ''});
     if (from === 'them' && !r.is_read) unread[other] = true;
   });
 }
