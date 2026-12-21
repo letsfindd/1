@@ -10,7 +10,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@700;900&family=Outfit:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
 :root{
-  --green:#0d4a22;--green-mid:#1a5c2e;--green-light:#2e7d47;--green-pale:#d4edda;
+  --green:#0E5A6B;--green-mid:#117384;--green-light:#1B8BA0;--green-pale:#DDF0F4;
   --gold:#FCD116;--gold-dark:#c9a500;--gold-pale:#fff8d6;
   --red:#CE1126;--red-pale:#fdeaec;
   --cream:#fdfaf3;--warm-gray:#f5f2eb;
@@ -32,7 +32,7 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stro
 .logo{display:flex;align-items:center;gap:10px}
 .flag{display:flex;gap:2px;border-radius:4px;overflow:hidden;height:18px;flex:none}
 .flag i{width:8px;display:block}
-.flag .r{background:#CE1126}.flag .g{background:#FCD116}.flag .b{background:#006B3F}
+.flag .r{background:#9B1B1B}.flag .g{background:#F08B5B}.flag .b{background:#0B5A36}
 .wordmark{font-family:var(--font-display);font-size:20px;color:var(--gold);letter-spacing:.2px}
 .wordmark span{color:#fff}
 
@@ -458,6 +458,47 @@ nav.tabs button{min-width:58px;font-size:11px;padding:6px 4px}
   .thread-head{padding:4px 0}
   .thread-tools{border-top:0;padding-top:4px}
 }
+/* Chat look (from Chat settings) */
+.thread{background:var(--chat-bg,#f7f3ea)}
+.thread .bubble,.cs-preview .bubble{font-size:var(--chat-fs,15px);font-family:var(--chat-ff,inherit);font-weight:var(--chat-fw,400);font-style:var(--chat-st,normal)}
+.thread .bubble.me,.cs-preview .bubble.me{background:var(--bub-me,var(--green));color:#fff}
+.thread .bubble.them,.cs-preview .bubble.them{background:var(--bub-them,#fff);color:var(--them-text,var(--ink));border:1px solid rgba(0,0,0,.08)}
+.thread .meta,.thread .quote b{color:var(--chat-text,var(--text-muted))}
+.thread .meta{opacity:.7}
+.cs-preview{border-radius:14px;padding:14px;margin-bottom:14px;background:var(--chat-bg,#f7f3ea)}
+.cs-pv{display:flex;flex-direction:column;gap:8px}
+.cs-pv .bubble{max-width:75%}
+.cs-pv .bubble.me{align-self:flex-end}
+.cs-pv .bubble.them{align-self:flex-start}
+.cs-sec{margin-bottom:16px}
+.cs-row{display:flex;flex-wrap:wrap;gap:10px}
+.cs-sw{width:34px;height:34px;border-radius:50%;border:2px solid #fff;box-shadow:0 0 0 1px var(--border);cursor:pointer;padding:0}
+.cs-sw.on{box-shadow:0 0 0 3px var(--green)}
+.seg button.on{background:var(--green);color:#fff}
+/* Menus: vertical oval panel */
+.msg-pop.col{flex-direction:column;align-items:stretch;border-radius:20px;padding:6px;min-width:200px;gap:2px}
+.msg-pop.col .mp-btn{justify-content:flex-start;border-radius:12px;padding:10px 14px;font-size:14px}
+.chat-dots{font-size:22px;padding:2px 10px}
+/* Logo and search only on Discover */
+body.no-top .topbar{display:none}
+body.no-top nav.tabs{top:0 !important}
+body.no-top .rail{top:0 !important}
+/* Phones: a chat fills the screen; the message box stays at the bottom */
+@media (max-width:639px){
+  body.chat-mode{overflow:hidden;overscroll-behavior:none}
+  body.chat-mode nav.tabs{display:none}
+  body.chat-mode main{position:fixed;top:0;left:0;right:0;bottom:0;margin:0;max-width:none;padding:8px 10px calc(8px + env(safe-area-inset-bottom,0px));display:flex;flex-direction:column;overflow:hidden;z-index:50;background:var(--cream)}
+  body.chat-mode .thread{flex:1;min-height:0;max-height:none}
+  body.chat-mode .thread-head,body.chat-mode .wa-row,body.chat-mode .emoji-panel,body.chat-mode .blocked-note,body.chat-mode .blocked-banner{flex:none}
+  body.chat-mode .wa-row{touch-action:none}
+}
+.sel-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;background:#fff;border:1px solid var(--border);border-radius:14px;padding:10px 12px;margin-bottom:12px;position:sticky;top:0;z-index:5;box-shadow:var(--shadow)}
+.sel-count{font-weight:700;font-size:14px}
+.sel-bar .btn:disabled{opacity:.5}
+.conv.sel{border-color:var(--green);background:var(--green-pale)}
+.sel-dot{width:24px;height:24px;border-radius:50%;border:1.5px solid var(--border);display:flex;align-items:center;justify-content:center;font-size:12px;color:#fff;flex:none;background:#fff}
+.sel-dot.on{background:var(--green);border-color:var(--green)}
+.rail-conv{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 </style>
 </head>
 <body>
@@ -1440,7 +1481,7 @@ function renderConnections(){
 function renderMessages(){
   if (openThread && (rel[openThread] === 'connected' || rel[openThread] === 'blocked')) return renderThread(openThread);
   openThread = null;
-  const conv = PEOPLE.filter(p => rel[p.id] === 'connected' || rel[p.id] === 'blocked')
+  const conv = PEOPLE.filter(p => (rel[p.id] === 'connected' || rel[p.id] === 'blocked') && !isChatHidden(p.id))
     .sort((a,b) => (isPinned(b.id) - isPinned(a.id)) || (new Date((lastMsg(b.id) || {}).at || 0)) - (new Date((lastMsg(a.id) || {}).at || 0)));
   let body;
   if (!conv.length){
@@ -1451,7 +1492,8 @@ function renderMessages(){
       const n = unreadCountOf(p.id);
       const preview = rel[p.id] === 'blocked' ? 'Chat blocked' : (n > 1 ? `${n} new messages` : (lm ? (lm.from === 'me' ? 'You: ' : '') + previewText(lm) : 'No messages yet. Say hello.'));
       const isUnread = !!unread[p.id];
-      return `<div class="conv ${isUnread ? 'unread' : ''}" role="button" tabindex="0" data-act="open" data-id="${p.id}">
+      return `<div class="conv ${isUnread ? 'unread' : ''} ${selMode && selSet.has(p.id) ? 'sel' : ''}" role="button" tabindex="0" data-act="open" data-id="${p.id}">
+        ${selMode ? `<span class="sel-dot ${selSet.has(p.id) ? 'on' : ''}">✓</span>` : ''}
         <div class="avatar" style="background:${tone(p.id)};color:${toneInk(p.id)}">${initials(p.name)}</div>
         <div class="conv-main">
           <div class="conv-top"><span style="color:inherit;font-weight:600;font-size:14.5px">${rel[p.id] === 'blocked' ? '🚫 ' : ''}${esc(p.name)}</span>${presenceDot(p.id)}<span>${timeLabel(lm && lm.at)}</span></div>
@@ -1462,7 +1504,7 @@ function renderMessages(){
       </div>`;
     }).join('');
   }
-  return `<h1>Messages</h1><p class="lead">Conversations with your connections.</p>${renderNotices()}${body}`;
+  return `<h1>Messages</h1><p class="lead">Conversations with your connections.</p>${selMode ? selBarHtml() : ''}${renderNotices()}${body}`;
 }
 const EMOJI_LIST = [
   ["😀", "smile,happy,grin,face"],
@@ -1893,13 +1935,11 @@ function renderThread(uid){
       <div class="who"><button class="name" data-act="profile" data-id="${uid}">${blocked ? '🚫 ' : ''}${esc(p.name)}</button>${matchBadge(p)}</div>
       <div class="actions thread-tools">
         ${presenceText(uid)}
-        <button class="btn quiet" data-act="pin" data-id="${uid}" type="button">${isPinned(uid) ? 'Unpin' : 'Pin'}</button>
-        <button class="btn quiet" data-act="report" data-id="${uid}" type="button">Report</button>
-        ${blockButton}
+        <button type="button" class="dots-btn chat-dots" data-act="chat-menu" aria-label="Chat options">⋮</button>
       </div>
     </div>
     ${banner}
-    <div class="thread" id="thread">${bubbles || empty}</div>
+    <div class="thread" id="thread" style="${chatStyle()}">${bubbles || empty}</div>
     ${replyBar}
     ${composer}`;
 }
@@ -1968,6 +2008,8 @@ function renderNow(){
   const th = $('#thread'); if (th) th.scrollTop = th.scrollHeight;
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', !searching && b.dataset.tab === tab));
   $('#gclear').hidden = !searching;
+  document.body.classList.toggle('no-top', tab !== 'discover');
+  document.body.classList.toggle('chat-mode', tab === 'messages' && !!openThread && !!rel[openThread]);
   $('#who').innerHTML = `Signed in as <b>@${esc(me.username)}</b><button type="button" class="logout-link" data-act="signout">Log out</button>`;
   $('#top-title').innerHTML = topTitle();
   updateBadges();
@@ -1999,6 +2041,7 @@ function buildMessages(){
   list.forEach(r => {
     const other = r.sender_id === meUid ? r.recipient_id : r.sender_id;
     const from = r.sender_id === meUid ? 'me' : 'them';
+    if (tsOf(r) <= chatDeletedAt(other)) return;
     (msgs[other] = msgs[other] || []).push({id: r.id, from, text: r.text || '', at: tsOf(r), read: !!r.is_read,
       replyTo: r.reply_to || null, audio: r.audio || null, secs: r.audio_secs || 0, forwarded: !!r.forwarded,
       image: r.image || null, file: r.file || null, fileName: r.file_name || '', fileType: r.file_type || ''});
@@ -2879,6 +2922,165 @@ function openMsgPop(btn, mid, mine){
   popMenu = el;
 }
 
+/* ---------- Delete chats for me (long press in the Messages list) ---------- */
+let selMode = false, selSet = new Set(), lpTimer = null, lpStart = null, suppressClickUntil = 0;
+function chatDeletedAt(uid){
+  try { return Number(localStorage.getItem('lf_del_' + meUid + '_' + uid) || 0); } catch (e) { return 0; }
+}
+function isChatHidden(uid){
+  return !!chatDeletedAt(uid) && !lastMsg(uid);
+}
+function setChatDeleted(uid){
+  try { localStorage.setItem('lf_del_' + meUid + '_' + uid, String(Date.now())); } catch (e) {}
+  msgs[uid] = (msgs[uid] || []).filter(m => m.pending);
+  delete unread[uid];
+}
+function toggleSel(uid){
+  if (selSet.has(uid)) selSet.delete(uid); else selSet.add(uid);
+  if (!selSet.size) selMode = false;
+  render();
+}
+function selBarHtml(){
+  const n = selSet.size;
+  return `<div class="sel-bar">
+      <button type="button" class="btn quiet" data-act="sel-cancel">Cancel</button>
+      <span class="sel-count">${n} selected</span>
+      <button type="button" class="btn danger" data-act="sel-delete" ${n ? '' : 'disabled'}>Delete</button>
+    </div>`;
+}
+function openDeleteChatsModal(){
+  const n = selSet.size;
+  if (!n) return;
+  modal(`Delete ${n} chat${n > 1 ? 's' : ''}?`,
+    `<p>Your messages in these chats are deleted for both people. Messages they sent you are hidden on this device. Old messages never come back, and only new messages will show if someone writes to you again.</p>`,
+    [{label:'Delete chats', cls:'danger', fn:deleteSelectedChats}, {label:'Cancel', fn:() => {}}]);
+}
+async function deleteSelectedChats(){
+  const ids = [...selSet];
+  let failed = 0;
+  for (const uid of ids){
+    try {
+      // The messages I sent in this chat are removed for both people
+      const snap = await db.collection('messages').where('sender_id', '==', meUid).where('recipient_id', '==', uid).get();
+      for (let i = 0; i < snap.docs.length; i += 400){
+        const batch = db.batch();
+        snap.docs.slice(i, i + 400).forEach(d => batch.delete(d.ref));
+        await batch.commit();
+      }
+    } catch (e) { failed++; }
+    // Messages they sent me are hidden on this device; only newer messages will show
+    setChatDeleted(uid);
+  }
+  selMode = false; selSet = new Set();
+  render();
+  toast(failed ? 'Some chats could not be deleted for the other person. Check your connection.' : 'Chats deleted');
+}
+document.addEventListener('pointerdown', e => {
+  const row = e.target.closest('.conv[data-id], .rail-conv[data-id]');
+  if (!row) return;
+  const uid = row.dataset.id;
+  lpStart = {x: e.clientX, y: e.clientY};
+  clearTimeout(lpTimer);
+  lpTimer = setTimeout(() => {
+    lpTimer = null;
+    selMode = true;
+    selSet = new Set([uid]);
+    suppressClickUntil = Date.now() + 500;
+    render();
+  }, 500);
+});
+document.addEventListener('pointermove', e => {
+  if (lpTimer && lpStart && Math.hypot(e.clientX - lpStart.x, e.clientY - lpStart.y) > 10){ clearTimeout(lpTimer); lpTimer = null; }
+});
+['pointerup', 'pointercancel'].forEach(ev => document.addEventListener(ev, () => { clearTimeout(lpTimer); lpTimer = null; }));
+
+/* ---------- Chat settings ---------- */
+const CHAT_BGS = {cream:['Cream','#f7f3ea',0], sky:['Sky','#e8f1f8',0], mint:['Mint','#e6f4ee',0], sand:['Sand','#f5ead8',0],
+  rose:['Rose','#f8e6ea',0], lavender:['Lavender','#ece8f6',0], charcoal:['Charcoal','#1f2328',1], midnight:['Midnight','#14202b',1], forest:['Forest','#16281f',1]};
+const BUB_ME = {teal:['Teal','#0E5A6B'], ruby:['Ruby','#9B1B1B'], plum:['Plum','#5B2A6B'], amber:['Amber','#C8922A'], slate:['Slate','#3D4B5C'], coral:['Coral','#E0703A']};
+const BUB_THEM = {white:['White','#ffffff',0], ivory:['Ivory','#fbf6ea',0], mint:['Mint','#e4f3ec',0], sky:['Sky','#e5f0fa',0], dark:['Dark','#2a3038',1]};
+const CHAT_SIZES = {sm:['Small',13], md:['Medium',15], lg:['Large',17], xl:['Extra large',19]};
+const CHAT_FONTS = {sans:['Modern','Outfit, system-ui, sans-serif'], serif:['Classic serif','Georgia, serif'], mono:['Typewriter',"'Courier New', monospace"], rounded:['Friendly',"'Trebuchet MS', sans-serif"]};
+const CHAT_WEIGHTS = {reg:['Regular',400], med:['Medium',500], bold:['Bold',700]};
+let chatCs = {bg:'cream', me:'teal', them:'white', size:'md', font:'sans', weight:'reg', style:'normal'};
+try { chatCs = Object.assign(chatCs, JSON.parse(localStorage.getItem('lf_chat_cs') || '{}')); } catch (e) {}
+function saveChatCs(){ try { localStorage.setItem('lf_chat_cs', JSON.stringify(chatCs)); } catch (e) {} }
+function chatStyle(){
+  const bg = CHAT_BGS[chatCs.bg] || CHAT_BGS.cream;
+  const me = BUB_ME[chatCs.me] || BUB_ME.teal;
+  const them = BUB_THEM[chatCs.them] || BUB_THEM.white;
+  return [
+    `--chat-bg:${bg[1]}`,
+    `--chat-text:${bg[2] ? '#e9edf0' : '#1c1c1a'}`,
+    `--bub-me:${me[1]}`,
+    `--bub-them:${them[1]}`,
+    `--them-text:${them[2] ? '#e9edf0' : '#1c1c1a'}`,
+    `--chat-fs:${(CHAT_SIZES[chatCs.size] || CHAT_SIZES.md)[1]}px`,
+    `--chat-ff:${(CHAT_FONTS[chatCs.font] || CHAT_FONTS.sans)[1]}`,
+    `--chat-fw:${(CHAT_WEIGHTS[chatCs.weight] || CHAT_WEIGHTS.reg)[1]}`,
+    `--chat-st:${chatCs.style === 'italic' ? 'italic' : 'normal'}`
+  ].join(';');
+}
+function chatSettingsBody(){
+  const sw = (dict, key) => Object.entries(dict).map(([k, v]) =>
+    `<button type="button" class="cs-sw ${chatCs[key] === k ? 'on' : ''}" style="background:${v[1]}" data-cs="${key}" data-v="${k}" aria-label="${v[0]}" title="${v[0]}"></button>`).join('');
+  const seg = (dict, key) => Object.entries(dict).map(([k, v]) =>
+    `<button type="button" class="${chatCs[key] === k ? 'on' : ''}" data-cs="${key}" data-v="${k}">${esc(v[0])}</button>`).join('');
+  return `<div class="cs-preview" style="${chatStyle()}"><div class="cs-pv">
+      <div class="bubble them">Hi, how are you?</div>
+      <div class="bubble me">I'm good, thanks!</div>
+    </div></div>
+    <div class="cs-sec"><span class="label">Background</span><div class="cs-row">${sw(CHAT_BGS, 'bg')}</div></div>
+    <div class="cs-sec"><span class="label">My messages</span><div class="cs-row">${sw(BUB_ME, 'me')}</div></div>
+    <div class="cs-sec"><span class="label">Their messages</span><div class="cs-row">${sw(BUB_THEM, 'them')}</div></div>
+    <div class="cs-sec"><span class="label">Text size</span><div class="seg">${seg(CHAT_SIZES, 'size')}</div></div>
+    <div class="cs-sec"><span class="label">Font</span><select data-csel="font">${Object.entries(CHAT_FONTS).map(([k, v]) =>
+      `<option value="${k}" ${chatCs.font === k ? 'selected' : ''}>${esc(v[0])}</option>`).join('')}</select></div>
+    <div class="cs-sec"><span class="label">Text style</span><div class="seg">${seg(CHAT_WEIGHTS, 'weight')}</div>
+      <div class="seg" style="margin-top:8px">
+        <button type="button" class="${chatCs.style === 'normal' ? 'on' : ''}" data-cs="style" data-v="normal">Normal</button>
+        <button type="button" class="${chatCs.style === 'italic' ? 'on' : ''}" data-cs="style" data-v="italic">Italic</button>
+      </div></div>`;
+}
+function openChatSettings(){
+  modal('Chat settings', chatSettingsBody(), [{label:'Done', cls:'primary', fn:() => {}}]);
+}
+
+/* ---------- Chat menu (three dots in the chat) ---------- */
+function openChatMenu(btn){
+  closeMsgPop();
+  const uid = openThread;
+  if (!uid) return;
+  const blocked = rel[uid] === 'blocked';
+  const blockedByMe = blocked && rowsByUid[uid] && rowsByUid[uid].blockedBy === meUid;
+  const items = [
+    {k:'pin', label: isPinned(uid) ? 'Unpin chat' : 'Pin chat'},
+    {k:'settings', label:'Chat settings'},
+    {k:'report', label:'Report'},
+    blocked ? (blockedByMe ? {k:'unblock', label:'Unblock'} : null) : {k:'block', label:'Block', danger:true}
+  ].filter(Boolean);
+  const el = document.createElement('div');
+  el.className = 'msg-pop col';
+  el.innerHTML = items.map(i => `<button type="button" class="mp-btn ${i.danger ? 'danger' : ''}" data-cpop="${i.k}">${esc(i.label)}</button>`).join('');
+  document.body.appendChild(el);
+  const r = btn.getBoundingClientRect();
+  const w = el.offsetWidth, h = el.offsetHeight;
+  el.style.left = Math.max(8, Math.min(r.right - w, window.innerWidth - w - 8)) + 'px';
+  let top = r.bottom + 6;
+  if (top + h > window.innerHeight - 8) top = Math.max(8, r.top - h - 6);
+  el.style.top = top + 'px';
+  popMenu = el;
+}
+function clearChat(uid){
+  const ids = (msgs[uid] || []).filter(m => !m.pending).map(m => m.id);
+  const h = hiddenIds();
+  ids.forEach(id => { if (!h.includes(id)) h.push(id); });
+  saveHidden(h);
+  msgs[uid] = (msgs[uid] || []).filter(m => m.pending);
+  render();
+  toast('Chat deleted on this device');
+}
+
 /* ---------- Jump to a replied message ---------- */
 function jumpToMessage(mid){
   const el = mid ? document.getElementById('msg-' + mid) : null;
@@ -3065,7 +3267,7 @@ function topTitle(){
 let railFilter = 'all', railQuery = '';
 function railAll(){ return PEOPLE.filter(p => rel[p.id] === 'connected'); }
 function railConversations(){
-  let list = PEOPLE.filter(p => rel[p.id] === 'connected' || rel[p.id] === 'blocked').sort((a, b) => (isPinned(b.id) - isPinned(a.id)) || (((lastMsg(b.id) || {}).at || 0) - ((lastMsg(a.id) || {}).at || 0)));
+  let list = PEOPLE.filter(p => (rel[p.id] === 'connected' || rel[p.id] === 'blocked') && !isChatHidden(p.id)).sort((a, b) => (isPinned(b.id) - isPinned(a.id)) || (((lastMsg(b.id) || {}).at || 0) - ((lastMsg(a.id) || {}).at || 0)));
   if (railFilter === 'unread') list = list.filter(p => unread[p.id]);
   if (railFilter === 'read') list = list.filter(p => !unread[p.id]);
   const q = railQuery.trim().toLowerCase();
@@ -3217,7 +3419,27 @@ document.addEventListener('click', e => {
     if (kind === 'delete') openDeleteModal(pmid, mine);
     return;
   }
-  if (popMenu && !e.target.closest('.msg-pop') && !e.target.closest('[data-act="msg-menu"]')) closeMsgPop();
+  if (popMenu && !e.target.closest('.msg-pop') && !e.target.closest('[data-act="msg-menu"]') && !e.target.closest('[data-act="chat-menu"]')) closeMsgPop();
+  const cp = e.target.closest('[data-cpop]');
+  if (cp){
+    const k = cp.dataset.cpop, cuid = openThread;
+    closeMsgPop();
+    if (k === 'pin') togglePin(cuid);
+    if (k === 'settings') openChatSettings();
+    if (k === 'clear') clearChat(cuid);
+    if (k === 'report') openReport(cuid);
+    if (k === 'block') confirmBlock(cuid);
+    if (k === 'unblock') unblockUser(cuid);
+    return;
+  }
+  const csb = e.target.closest('[data-cs]');
+  if (csb){
+    chatCs[csb.dataset.cs] = csb.dataset.v;
+    saveChatCs();
+    $('#mbody').innerHTML = chatSettingsBody();
+    render();
+    return;
+  }
   const fsel = e.target.closest('[data-fwdsel]');
   if (fsel){
     const uid = fsel.dataset.fwdsel;
@@ -3241,6 +3463,13 @@ document.addEventListener('click', e => {
   }
   const fw = e.target.closest('[data-fwd]');
   if (fw){ closeModal(); forwardMessage(fw.dataset.mid, fw.dataset.fwd); return; }
+  if (Date.now() < suppressClickUntil) return;
+  if (selMode){
+    const row = e.target.closest('[data-act="open"][data-id]');
+    if (row){ toggleSel(row.dataset.id); return; }
+    if (e.target.closest('[data-act="sel-cancel"]')){ selMode = false; selSet = new Set(); render(); return; }
+    if (e.target.closest('[data-act="sel-delete"]')){ openDeleteChatsModal(); return; }
+  }
   const so = e.target.closest('[data-subopt]');
   if (so && picker){
     const v = so.dataset.subopt;
@@ -3304,6 +3533,7 @@ document.addEventListener('click', e => {
   else if (act === 'pin') togglePin(id);
   else if (act === 'voice-start') startVoice(openThread);
   else if (act === 'attach') openAttachMenu();
+  else if (act === 'chat-menu') openChatMenu(a);
   else if (act === 'vp-toggle') toggleVoice(a.dataset.mid);
   else if (act === 'camera') $('#file-camera').click();
   else if (act === 'voice-cancel') stopVoice('cancel');
@@ -3425,6 +3655,7 @@ document.addEventListener('input', e => {
 });
 document.addEventListener('change', e => {
   const t = e.target;
+  if (t.dataset && t.dataset.csel){ chatCs[t.dataset.csel] = t.value; saveChatCs(); $('#mbody').innerHTML = chatSettingsBody(); render(); return; }
   if (t.id === 'file-photo' || t.id === 'file-camera'){ const f = t.files[0]; t.value = ''; handleImage(f); return; }
   if (t.id === 'file-doc'){ const f = t.files[0]; t.value = ''; handleDoc(f); return; }
   if (e.target.id === 'm-gender'){ me.gender = e.target.value; return; }
