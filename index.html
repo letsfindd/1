@@ -3537,4 +3537,456 @@ function renderRail(){
 
 /* ---------- Location access (required for matches and people search) ---------- */
 let locationError = '';
-function hasLocation(){ return !!me && me.lat != null && me.lng != null
+function hasLocation(){ return !!me && me.lat != null && me.lng != null; }
+function renderLocationGate(){
+  return `<h1>Allow location</h1>
+    <p class="lead">letsfind finds people near you, so we need your location before you can find matches or search for people.</p>
+    <div class="panel">
+      <span class="label">Location access required</span>
+      <p class="hint" style="margin:6px 0 14px">Your exact location is never shown to other members. They see your town, your region and the distance between you.</p>
+      ${locationError ? `<div class="notice" style="background:var(--red-pale);border-color:#e6c9c5;color:var(--red)">${esc(locationError)}</div>` : ''}
+      <button class="btn primary" data-act="allow-location" type="button" style="width:100%">Allow location</button>
+    </div>`;
+}
+function requestLocation(){
+  locationError = '';
+  if (!navigator.geolocation){
+    locationError = 'This browser cannot access your location. Try a different browser.';
+    render();
+    return;
+  }
+  toast('Waiting for location permission…');
+  navigator.geolocation.getCurrentPosition(async pos => {
+    try {
+      const lat = pos.coords.latitude, lng = pos.coords.longitude;
+      await db.collection('profiles').doc(meUid).set({lat, lng, location_updated: serverTime()}, {merge: true});
+      me.lat = lat; me.lng = lng;
+      locationError = '';
+      await refreshAll(false);
+      render();
+      toast('Location saved');
+    } catch (e) { locationError = friendly(e); render(); }
+  }, err => {
+    locationError = err.code === 1
+      ? 'Location is blocked. Turn on location for this site in your browser or phone settings, then tap Allow location again.'
+      : err.code === 3
+        ? 'Finding your location took too long. Tap Allow location to try again.'
+        : 'We could not find your location. Turn on GPS or Wi-Fi location and try again.';
+    render();
+  }, {enableHighAccuracy: true, timeout: 15000, maximumAge: 0});
+}
+
+/* ---------- New location detected: ask before updating ---------- */
+let locCheckAt = 0;
+const NEW_LOC_KM = 5;
+async function checkNewLocation(){
+  if (!meUid || !me || !hasLocation() || $('#shell').hidden || !$('#modal').hidden) return;
+  if (Date.now() - locCheckAt < 10 * 60 * 1000) return;
+  const a = document.activeElement;
+  if (a && ['INPUT', 'TEXTAREA', 'SELECT'].includes(a.tagName)) return;
+  if (!navigator.geolocation || !navigator.permissions) return;
+  try {
+    const perm = await navigator.permissions.query({name: 'geolocation'});
+    if (perm.state !== 'granted') return;     // never trigger a surprise browser prompt
+  } catch (e) { return; }
+  locCheckAt = Date.now();
+  navigator.geolocation.getCurrentPosition(pos => {
+    if (!meUid || !me || !$('#modal').hidden) return;
+    const lat = pos.coords.latitude, lng = pos.coords.longitude;
+    const km = haversine(me.lat, me.lng, lat, lng);
+    if (km < NEW_LOC_KM) return;
+    const key = 'lf_loc_skip_' + meUid;
+    try {
+      const d = JSON.parse(localStorage.getItem(key) || 'null');
+      if (d && Date.now() - d.t < 6 * 3600 * 1000 && haversine(d.lat, d.lng, lat, lng) < NEW_LOC_KM) return;
+      localStorage.setItem(key, JSON.stringify({lat, lng, t: Date.now()}));   // any dismissal counts as "not now"
+    } catch (e) {}
+    modal('New location detected',
+      `<p>It looks like you are in a new place, about ${Math.round(km)} km from the location saved on your profile.</p>
+       <p>Allow letsfind to update your location? This keeps your matches and distances accurate. Your exact location is never shown to other members.</p>
+       <p class="hint">Your town and region stay as set on your profile. Update them there if you have moved.</p>`,
+      [{label:'Yes, update my location', cls:'primary', fn:() => acceptNewLocation(lat, lng)}, {label:'Not now', fn:() => {}}]);
+  }, () => {}, {enableHighAccuracy: false, timeout: 10000, maximumAge: 300000});
+}
+function acceptNewLocation(lat, lng){
+  run(async () => {
+    await db.collection('profiles').doc(meUid).set({lat, lng, location_updated: serverTime()}, {merge: true});
+    me.lat = lat; me.lng = lng;
+    try { localStorage.removeItem('lf_loc_skip_' + meUid); } catch (e) {}
+  }, 'Location updated');
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkNewLocation(); });
+
+/* ---------- Session watch ---------- */
+auth.onAuthStateChanged(user => {
+  if (!user && meUid && !$('#shell').hidden){
+    stopPolling(); stopMessageListeners();
+    meUid = null; me = null;
+    showLogin('Your session ended. Please sign in again.');
+  }
+});
+
+/* ---------- Routing ---------- */
+async function route(){
+  stopPolling();
+  const user = await currentUser();
+  if (location.hash === '#admin'){
+    if (user){
+      meUid = user.uid;
+      if (await isAdmin()) return showAdminApp();
+    }
+    let setupOpen = false;
+    try { setupOpen = await adminSetupOpen(); } catch (e) { setupOpen = false; }
+    if (setupOpen) return showAdminSetup();
+    return showAdminLogin();
+  }
+  return startMember();
+}
+
+/* ---------- Back button: return to the screen you just came from ---------- */
+function navState(){ return {lf: 1, tab, thread: openThread || null}; }
+function pushNav(){
+  const st = navState(), cur = history.state;
+  if (cur && cur.lf && cur.tab === st.tab && (cur.thread || null) === st.thread) return;
+  try { history.pushState(st, ''); } catch (e) {}
+}
+window.addEventListener('popstate', e => {
+  const st = e.state;
+  if (!st || !st.lf || !meUid || !me || $('#shell').hidden) return;
+  if (recState) stopVoice('cancel');
+  tab = st.tab || 'discover';
+  openThread = st.thread || null;
+  gq = ''; $('#gq').value = '';
+  replyDraft = null; selMode = false; selSet = new Set();
+  closeModal(); closeMsgPop();
+  $('#lightbox').hidden = true;
+  render();
+  window.scrollTo(0, 0);
+  if (openThread && openThread !== LF_ID) markRead(openThread);
+});
+
+/* ---------- Events ---------- */
+document.addEventListener('submit', e => {
+  if (e.target.id === 'auth-form'){ e.preventDefault(); authSubmit(); return; }
+  if (e.target.id === 'admin-form'){ e.preventDefault(); adminSignIn(); return; }
+  if (e.target.id === 'admin-setup-form'){ e.preventDefault(); adminSetup(); return; }
+  if (e.target.id === 'int-form'){ e.preventDefault(); addInterest($('#int-in').value); return; }
+  if (e.target.id === 'composer'){ e.preventDefault(); sendMessage(openThread, $('#msg-in').value); }
+});
+
+document.addEventListener('click', e => {
+  const jq = e.target.closest('[data-jump]');
+  if (jq){ jumpToMessage(jq.dataset.jump); return; }
+  const pop = e.target.closest('[data-pop]');
+  if (pop){
+    const pmid = pop.dataset.mid, kind = pop.dataset.pop, mine = pop.dataset.mine === '1';
+    closeMsgPop();
+    if (kind === 'reply'){ const pm = findMessage(pmid); if (pm) startReply(pmid, previewText(pm), pm.from); }
+    if (kind === 'forward') openForwardModal(pmid);
+    if (kind === 'delete') openDeleteModal(pmid, mine);
+    return;
+  }
+  if (popMenu && !e.target.closest('.msg-pop') && !e.target.closest('[data-act="msg-menu"]') && !e.target.closest('[data-act="chat-menu"]') && !e.target.closest('[data-act="msgs-menu"]')) closeMsgPop();
+  const mf = e.target.closest('[data-mfilter]');
+  if (mf){ msgFilter = mf.dataset.mfilter; render(); return; }
+  const mp = e.target.closest('[data-mpop]');
+  if (mp){
+    const k = mp.dataset.mpop;
+    closeMsgPop();
+    if (k === 'select'){ selMode = true; selSet = new Set(); render(); toast('Tap chats to select them'); }
+    if (k === 'readall') markAllRead();
+    if (k === 'settings') openChatSettings();
+    return;
+  }
+  const cp = e.target.closest('[data-cpop]');
+  if (cp){
+    const k = cp.dataset.cpop, cuid = openThread;
+    closeMsgPop();
+    if (k === 'pin') togglePin(cuid);
+    if (k === 'settings') openChatSettings();
+    if (k === 'clear') clearChat(cuid);
+    if (k === 'report') openReport(cuid);
+    if (k === 'block') confirmBlock(cuid);
+    if (k === 'unblock') unblockUser(cuid);
+    return;
+  }
+  const csb = e.target.closest('[data-cs]');
+  if (csb){
+    chatCs[csb.dataset.cs] = csb.dataset.v;
+    saveChatCs();
+    $('#mbody').innerHTML = chatSettingsBody();
+    render();
+    return;
+  }
+  const fsel = e.target.closest('[data-fwdsel]');
+  if (fsel){
+    const uid = fsel.dataset.fwdsel;
+    if (fwdSel.has(uid)) fwdSel.delete(uid); else fwdSel.add(uid);
+    const fl = $('#fwd-list');
+    if (fl) fl.innerHTML = fwdListHtml($('#fwd-search') ? $('#fwd-search').value : '');
+    return;
+  }
+  const lbImg = e.target.closest('img.msg-img');
+  if (lbImg && !lbImg.classList.contains('broken')){ $('#lb-img').src = lbImg.src; $('#lightbox').hidden = false; return; }
+  if (e.target.closest('#lightbox')){ $('#lightbox').hidden = true; return; }
+  const wm = e.target.closest('#wa-mic');
+  if (wm && wm.classList.contains('is-send')){
+    const inp = $('#msg-in');
+    const text = inp ? inp.value : '';
+    if (inp) inp.value = '';
+    wm.classList.remove('is-send');
+    wm.innerHTML = ICON_MIC;
+    sendMessage(openThread, text);
+    return;
+  }
+  const fw = e.target.closest('[data-fwd]');
+  if (fw){ closeModal(); forwardMessage(fw.dataset.mid, fw.dataset.fwd); return; }
+  if (Date.now() < suppressClickUntil) return;
+  if (selMode){
+    const row = e.target.closest('[data-act="open"][data-id]');
+    if (row){ toggleSel(row.dataset.id); return; }
+    if (e.target.closest('[data-act="sel-cancel"]')){ selMode = false; selSet = new Set(); render(); return; }
+    if (e.target.closest('[data-act="sel-delete"]')){ openDeleteChatsModal(); return; }
+  }
+  const so = e.target.closest('[data-subopt]');
+  if (so && picker){
+    const v = so.dataset.subopt;
+    const i = picker.sel.indexOf(v);
+    if (i >= 0) picker.sel.splice(i, 1); else picker.sel.push(v);
+    $('#mbody').innerHTML = pickerBody();
+    return;
+  }
+  const m = e.target.closest('[data-m]');
+  if (m){ const fn = modalFns[+m.dataset.m]; closeModal(); fn && fn(); return; }
+  if (e.target.id === 'modal'){ closeModal(); return; }
+
+  const at = e.target.closest('[data-atab]');
+  if (at){ adminTab = at.dataset.atab; adminRender(); return; }
+  const ad = e.target.closest('[data-adm]');
+  if (ad){ adminAction(ad.dataset.adm, ad.dataset.id); return; }
+  if (e.target.closest('#admin-out')){ adminSignOut().catch(err => toast(friendly(err))); return; }
+
+  if (e.target.closest('#gclear')){ gq = ''; $('#gq').value = ''; render(); $('#gq').focus(); return; }
+  const t = e.target.closest('#tabs button');
+  if (t){ tab = t.dataset.tab; openThread = null; gq = ''; $('#gq').value = ''; pushNav(); render(); window.scrollTo(0,0); return; }
+  const rf = e.target.closest('[data-rail]');
+  if (rf){ railFilter = rf.dataset.rail; renderRail(); return; }
+  const gt = e.target.closest('[data-goto]');
+  if (gt){ tab = gt.dataset.goto; openThread = null; gq = ''; $('#gq').value = ''; pushNav(); render(); window.scrollTo(0, 0); return; }
+  const sc = e.target.closest('[data-scope]');
+  if (sc){ filters.scope = sc.dataset.scope; render(); return; }
+
+  const em = e.target.closest('[data-emoji]');
+  if (em){ const inp = $('#msg-in'); if (inp){ inp.value += em.dataset.emoji; inp.focus(); } return; }
+  const a = e.target.closest('[data-act]');
+  if (!a) return;
+  const id = a.dataset.id, act = a.dataset.act;
+  if (act === 'connect') connect(id);
+  else if (act === 'accept') setStatus(id, 'accepted', `Connected with ${first({name: nameOf(id)})}`);
+  else if (act === 'decline') setStatus(id, 'declined');
+  else if (act === 'cancel') cancelRequest(id);
+  else if (act === 'profile') showProfile(id);
+  else if (act === 'msg' || act === 'open') openChat(id);
+  else if (act === 'back'){
+    if (recState) stopVoice('cancel');
+    if (history.state && history.state.lf && history.state.thread === openThread) history.back();
+    else { openThread = null; render(); }
+  }
+  else if (act === 'opener') sendMessage(openThread, openers(person(openThread))[+a.dataset.i]);
+  else if (act === 'unblock') unblockUser(id);
+  else if (act === 'goto-profile'){ tab = 'me'; pushNav(); render(); window.scrollTo(0,0); }
+  else if (act === 'chg-user') openUsernameModal('');
+  else if (act === 'chg-phone') openPhoneModal(me.phone ? me.phone.slice(4) : '');
+  else if (act === 'signout') signOutMember();
+  else if (act === 'delete-account') confirmDeactivate();
+  else if (act === 'int'){
+    const v = a.dataset.v;
+    const idx = me.interests.findIndex(x => sameWord(x, v));
+    if (subKey(v)){ openSubPicker(v, idx >= 0); return; }
+    me.interests = idx >= 0 ? me.interests.filter((_, i) => i !== idx) : [...me.interests, v];
+    render();
+  }
+  else if (act === 'rm-int'){
+    me.interests = me.interests.filter(x => !sameWord(x, a.dataset.v));
+    render();
+  }
+  else if (act === 'allow-location') requestLocation();
+  else if (act === 'cancel-reply'){ replyDraft = null; render(); }
+  else if (act === 'pin') togglePin(id);
+  else if (act === 'voice-start') startVoice(openThread);
+  else if (act === 'attach') openAttachMenu();
+  else if (act === 'chat-menu') openChatMenu(a);
+  else if (act === 'msgs-menu') openMsgsMenu(a);
+  else if (act === 'vp-toggle') toggleVoice(a.dataset.mid);
+  else if (act === 'camera') $('#file-camera').click();
+  else if (act === 'voice-cancel') stopVoice('cancel');
+  else if (act === 'voice-send') stopVoice('send');
+  else if (act === 'reply') startReply(a.dataset.mid, a.dataset.text, 'them');
+  else if (act === 'del-msg') openDeleteModal(a.dataset.mid, a.dataset.mine === '1');
+  else if (act === 'msg-menu') openMsgPop(a, a.dataset.mid, a.dataset.mine === '1');
+  else if (act === 'emoji-toggle'){ const pn = $('#emoji-panel'); if (pn) pn.hidden = !pn.hidden; }
+  else if (act === 'report') openReport(id);
+  else if (act === 'block') confirmBlock(id);
+  else if (act === 'search-people') searchPeople();
+  else if (act === 'clear-filters'){
+    Object.assign(filters, {scope:'all', gender:'all', ageMin:18, ageMax:45, maxKm:500, name:'', interest:'', region:'', town:'', sort:'nearest'});
+    render();
+  }
+  else if (act === 'save') saveMe();
+});
+
+async function saveMe(){
+  const fields = {
+    name: $('#m-name').value.trim() || 'New member',
+    age: Math.min(99, Math.max(18, +$('#m-age').value || 18)),
+    gender: $('#m-gender').value,
+    looking_for: $('#m-look').value,
+    city: $('#m-city').value.trim(),
+    region: $('#m-region').value,
+    bio: $('#m-bio').value.trim(),
+    interests: me.interests,
+    subs: me.subs,
+    traits: me.traits,
+    saved: true
+  };
+  if (me.lat == null){
+    const loc = await getLocation();
+    if (loc){ fields.lat = loc.lat; fields.lng = loc.lng; }
+  }
+  try {
+    await saveProfile(fields);
+    me.name = fields.name; me.age = fields.age; me.gender = fields.gender; me.lookingFor = fields.looking_for;
+    me.city = fields.city; me.region = fields.region; me.bio = fields.bio; me.saved = true;
+    if (fields.lat != null){ me.lat = fields.lat; me.lng = fields.lng; }
+    toast(profileComplete() ? 'Profile saved. Matches are unlocked.' : 'Profile saved. Finish the remaining steps to unlock matches.');
+  } catch (e) { toast(friendly(e)); }
+  await refreshAll();
+}
+
+function showProfile(uid){
+  const p = person(uid);
+  if (!p) return;
+  const st = rel[uid], sh = shared(p);
+  const traits = TKEYS.map(k => `<div class="trait">
+      <div class="trait-head"><span>${TRAITS[k]}</span><span>${p.traits[k]}</span></div>
+      <div class="meter"><i style="width:${p.traits[k]}%"></i></div></div>`).join('');
+  const html = `${profileComplete() ? `<div class="pmatch-big"><b>${score(p)}%</b> match with you</div>` : ''}
+    <p>${esc(locationLabel(p))} · ${p.age} · ${distLabel(p.km)}</p>
+    <p>${esc(p.bio)}</p>
+    <div class="tags" style="margin-bottom:12px">${p.interests.map(i => `<span class="tag ${sh.includes(i)?'shared':''}">${esc(i)}</span>`).join('')}</div>
+    ${p.interests.filter(c => getSubs(p.subs, c).length).map(c => `<p class="stat" style="margin:0 0 3px"><b style="color:var(--text)">${esc(c)}:</b> ${getSubs(p.subs, c).map(esc).join(', ')}</p>`).join('')}
+    <p class="stat" style="margin:0 0 4px">Match ${score(p)}% · ${sh.length} shared ${sh.length===1?'interest':'interests'}</p>
+    ${traits}`;
+  const buttons = [];
+  if (!st) buttons.push({label:'Send connection request', cls:'primary', fn:() => connect(uid)});
+  if (st === 'received'){
+    buttons.push({label:'Accept request', cls:'primary', fn:() => setStatus(uid, 'accepted', `Connected with ${first(p)}`)});
+    buttons.push({label:'Decline', fn:() => setStatus(uid, 'declined')});
+  }
+  if (st === 'sent') buttons.push({label:'Cancel request', fn:() => cancelRequest(uid)});
+  if (st === 'connected') buttons.push({label:'Send message', cls:'primary', fn:() => openChat(uid)});
+  if (st === 'connected') buttons.push({label:'Remove connection', cls:'danger', fn:() => removeConnection(uid)});
+  buttons.push({label:'Report', fn:() => openReport(uid)});
+  if (st === 'blocked'){
+    if (rowsByUid[uid] && rowsByUid[uid].blockedBy === meUid) buttons.push({label:'Unblock', cls:'primary', fn:() => unblockUser(uid)});
+  } else {
+    buttons.push({label:'Block', cls:'danger', fn:() => confirmBlock(uid)});
+  }
+  buttons.push({label:'Close', fn:() => {}});
+  modal(p.name, html, buttons);
+}
+function confirmBlock(uid){
+  const p = person(uid);
+  modal(`Block ${first(p)}?`, `<p>${esc(first(p))} will not be able to see your profile, and you will not see theirs. You can unblock them from your profile page.</p>`,
+    [{label:'Block', cls:'danger', fn:() => { if (openThread === uid) openThread = null; blockUser(uid); }}, {label:'Cancel', fn:() => {}}]);
+}
+
+document.addEventListener('input', e => {
+  const el = e.target;
+  if (el.id === 'fwd-search'){ const fl = $('#fwd-list'); if (fl) fl.innerHTML = fwdListHtml(el.value); return; }
+  if (el.id === 'msg-in'){
+    const b = $('#wa-mic');
+    const has = !!el.value.trim();
+    if (b){ b.classList.toggle('is-send', has); b.innerHTML = has ? ICON_SEND : ICON_MIC; }
+    return;
+  }
+  if (el.id === 'gq'){ gq = el.value; render(); return; }
+  if (el.id === 'm-name'){ me.name = el.value; return; }
+  if (el.id === 'm-age'){ me.age = +el.value || 25; return; }
+  if (el.id === 'm-city'){ me.city = el.value; return; }
+  if (el.id === 'm-bio'){ me.bio = el.value; return; }
+  if (el.id === 'admin-search'){ adminQuery = el.value; renderAdminTable(); return; }
+  if (el.id === 'msg-search'){ msgQuery = el.value; const cl = $('#conv-list'); if (cl) cl.innerHTML = convListHtml(); return; }
+  if (el.id === 'rail-search'){ railQuery = el.value; renderRailList(); return; }
+  if (el.id === 'blocks-search'){ blockQuery = el.value; renderBlocksTable(); return; }
+  if (el.id === 'emoji-search'){ $('#emoji-grid').innerHTML = emojiButtons(el.value); return; }
+  if (el.dataset.trait){
+    me.traits[el.dataset.trait] = +el.value;
+    el.previousElementSibling.lastElementChild.textContent = el.value;
+    return;
+  }
+  const f = el.dataset.f;
+  if (!f) return;
+  if (f === 'town'){ filters.town = el.value; updateDiscoverResults(); return; }
+  if (f === 'maxKm'){
+    filters.maxKm = +el.value;
+    $('#dist-label').textContent = `Maximum distance: ${filters.maxKm >= 500 ? 'no limit' : filters.maxKm + ' km'}`;
+    updateDiscoverResults(); return;
+  }
+  if (f === 'ageMin'){ filters.ageMin = Math.min(+el.value || 18, filters.ageMax); updateDiscoverResults(); return; }
+  if (f === 'ageMax'){ filters.ageMax = Math.max(+el.value || 99, filters.ageMin); updateDiscoverResults(); return; }
+});
+document.addEventListener('change', e => {
+  const t = e.target;
+  if (t.dataset && t.dataset.csel){ chatCs[t.dataset.csel] = t.value; saveChatCs(); $('#mbody').innerHTML = chatSettingsBody(); render(); return; }
+  if (t.id === 'file-photo' || t.id === 'file-camera'){ const f = t.files[0]; t.value = ''; handleImage(f); return; }
+  if (t.id === 'file-doc'){ const f = t.files[0]; t.value = ''; handleDoc(f); return; }
+  if (e.target.id === 'm-gender'){ me.gender = e.target.value; return; }
+  if (e.target.id === 'm-look'){ me.lookingFor = e.target.value; return; }
+  if (e.target.id === 'm-region'){ me.region = e.target.value; return; }
+  if (e.target.dataset.f === 'gender'){ filters.gender = e.target.value; render(); }
+  if (e.target.dataset.f === 'interest'){ filters.interest = e.target.value; render(); }
+  if (e.target.dataset.f === 'region'){ filters.region = e.target.value; render(); }
+  if (e.target.dataset.f === 'sort'){ filters.sort = e.target.value; render(); }
+});
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') closeModal();
+  if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('[role="button"][data-act]')){ e.preventDefault(); e.target.click(); }
+});
+document.addEventListener('click', e => {
+  if (e.target.id === 'auth-toggle'){ e.preventDefault(); setAuthMode(authMode === 'signin' ? 'signup' : 'signin'); }
+  if (e.target.id === 'susp-out' || e.target.id === 'deact-out') signOutMember();
+  if (e.target.id === 'deact-reactivate') reactivateAccount();
+  if (e.target.id === 'admin-back'){ e.preventDefault(); location.hash = ''; route().catch(err => showFatal(friendly(err))); }
+});
+window.addEventListener('hashchange', () => { route().catch(e => showFatal(friendly(e))); });
+
+/* ---------- Start ---------- */
+refreshConnection();
+const slowTimer = setTimeout(async () => {
+  if (!(await reallyOnline())){
+    $('#splash-text').textContent = 'No internet connection';
+    $('#splash-text').classList.add('red-text');
+    $('#splash-sub').classList.add('red-text');
+    $('#splash-sub').textContent = 'Connect to the internet to open letsfind.';
+  } else {
+    $('#splash-sub').textContent = 'This is taking longer than usual. Please keep waiting.';
+  }
+}, 8000);
+route()
+  .then(() => { clearTimeout(slowTimer); hideSplash(); })
+  .catch(async e => {
+    clearTimeout(slowTimer);
+    if (!(await reallyOnline())){
+      $('#splash-text').textContent = 'No internet connection';
+      $('#splash-text').classList.add('red-text');
+      $('#splash-sub').classList.add('red-text');
+      $('#splash-sub').textContent = 'Connect to the internet, then reload the page.';
+      return;
+    }
+    $('#splash-text').textContent = 'Could not open letsfind';
+    $('#splash-sub').textContent = ((e && e.message) || 'Something went wrong.') + ' Reload the page to try again.';
+  });
+</script>
+</body>
+</html>
