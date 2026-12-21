@@ -409,6 +409,11 @@ nav.tabs button{min-width:58px;font-size:11px;padding:6px 4px}
 .doc-card:hover{background:rgba(0,0,0,.09)}
 .doc-ico{font-size:22px}
 .doc-name{font-weight:600;font-size:14px;word-break:break-all}
+.msg-img{width:auto;height:auto;max-width:240px}
+.msg-img.broken{display:none}
+.media-broken,.media-empty{display:none;font-style:italic;font-size:13px;opacity:.85}
+.msg-img.broken + .media-broken{display:block}
+.media-empty{display:block}
 </style>
 </head>
 <body>
@@ -1811,7 +1816,7 @@ function renderThread(uid){
     return `<div class="msg-wrap ${mine ? 'me' : 'them'}">
       ${m.replyTo ? `<div class="quote"><b>${m.replyTo.from === 'me' ? 'You' : esc(first(p))}</b>${esc(m.replyTo.text)}</div>` : ''}
       ${m.forwarded ? '<div class="fwd-label">↪ Forwarded</div>' : ''}
-      <div class="bubble ${mine ? 'me' : 'them'}" data-mid="${esc(m.id)}" data-text="${esc(previewText(m))}">${m.image ? `<img class="msg-img" src="${m.image}" alt="Photo">` : ''}${m.file ? `<a class="doc-card" href="${m.file}" download="${esc(m.fileName || 'document')}"><span class="doc-ico">📄</span><span class="doc-name">${esc(m.fileName || 'Document')}</span></a>` : ''}${m.audio ? `<audio class="voice-player" controls preload="metadata" src="${m.audio}"></audio>` : ''}${m.text ? esc(m.text) : ''}</div>
+      <div class="bubble ${mine ? 'me' : 'them'}" data-mid="${esc(m.id)}" data-text="${esc(previewText(m))}">${m.image ? `<img class="msg-img" src="${m.image}" alt="Photo" onerror="this.classList.add('broken')"><span class="media-broken">📷 Photo could not be shown</span>` : ''}${m.file ? `<a class="doc-card" href="${m.file}" download="${esc(m.fileName || 'document')}"><span class="doc-ico">📄</span><span class="doc-name">${esc(m.fileName || 'Document')}</span></a>` : ''}${m.audio ? `<audio class="voice-player" controls preload="metadata" src="${m.audio}"></audio>` : ''}${m.text ? esc(m.text) : ''}${!m.text && !m.image && !m.file && !m.audio ? '<span class="media-empty">Message could not be loaded</span>' : ''}</div>
       <div class="meta">${esc(timeFull(m.at))} ${tick}</div>
       ${!m.pending ? `<div class="msg-actions"><button type="button" class="dots-btn" data-act="msg-menu" data-mid="${esc(m.id)}" data-mine="${mine ? 1 : 0}" aria-label="Message options">⋮</button></div>` : ''}
     </div>`;
