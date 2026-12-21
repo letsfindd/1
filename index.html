@@ -2,13 +2,18 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <title>letsfind</title>
 <link rel="icon" type="image/svg+xml" href="favicon.svg?v=2">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=2">
 <link rel="shortcut icon" href="favicon.ico?v=2">
 <link rel="apple-touch-icon" href="apple-touch-icon.png?v=2">
 <meta name="theme-color" content="#0E5A6B">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="letsfind">
+<meta name="format-detection" content="telephone=no">
 <meta property="og:title" content="letsfind">
 <meta property="og:description" content="Dating and connections in Ghana. Find your match now.">
 <meta property="og:type" content="website">
@@ -551,6 +556,38 @@ body.no-top .topbar{display:none}
 .conv .avatar{width:52px;height:52px;font-size:16px}
 .conv-prev .tick{margin:0 2px 0 0}
 .pinned-mark{font-size:13px;flex:none}
+
+/* ===== Chat header: full-width bar with a straight divider line ===== */
+.thread-head{background:#0f1b20;color:#fff;border:0;border-bottom:1px solid rgba(255,255,255,.14);border-radius:0;padding:8px 12px 8px 6px;gap:10px;min-height:60px}
+.back-arrow{background:none;border:0;color:#fff;width:40px;height:40px;border-radius:50%;display:flex;align-items:center;justify-content:center;cursor:pointer;flex:none;padding:0}
+.back-arrow:active,.back-arrow:hover{background:rgba(255,255,255,.12)}
+.thread-head .who{display:flex;flex-direction:column;align-items:flex-start;gap:0;line-height:1.25}
+.thread-head .who .name{font-size:17px;font-weight:600;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.thread-head .pstatus{font-size:12px;font-weight:500;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.thread-head .thread-tools{margin-left:auto;display:flex;align-items:center}
+.thread-head .chat-dots{font-size:24px;color:#fff}
+.enc-note{align-self:center;max-width:92%;margin:4px 0 10px;padding:9px 14px;border-radius:10px;background:#182329;color:#f2cf8a;font-size:12.5px;line-height:1.45;text-align:center}
+.enc-note svg{vertical-align:-1px;margin-right:2px}
+@media (max-width:639px){
+  body.chat-mode main{padding:0 0 env(safe-area-inset-bottom,0px)}
+  body.chat-mode .thread-head{padding-top:calc(8px + env(safe-area-inset-top,0px));margin:0}
+  body.chat-mode .thread{padding:10px 12px}
+  body.chat-mode .wa-row,body.chat-mode .emoji-panel,body.chat-mode .blocked-note,body.chat-mode .blocked-banner,body.chat-mode .reply-bar,body.chat-mode .rec-bar{margin-left:10px;margin-right:10px}
+}
+
+/* ===== Standard app feel ===== */
+html{-webkit-text-size-adjust:100%;touch-action:manipulation}
+body{-webkit-tap-highlight-color:transparent;overscroll-behavior-y:none;-webkit-touch-callout:none}
+button,nav.tabs,.topbar,.conv,.chip,.mchip,.btn,.card .name,.avatar{-webkit-user-select:none;user-select:none}
+.bubble,input,textarea,.notice-card{-webkit-user-select:text;user-select:text}
+input,textarea,select{font-size:16px}
+a,button{-webkit-tap-highlight-color:transparent}
+button:active,.btn:active,.conv:active,.chip:active{transform:scale(.97)}
+.topbar{padding-top:env(safe-area-inset-top,0px)}
+nav.tabs button:active{background:var(--green-pale);border-radius:12px}
+.thread,.rail,main{scrollbar-width:thin}
+@media (max-width:639px){::-webkit-scrollbar{width:0;height:0}}
+@media (display-mode:standalone){body{padding-top:0}}
 </style>
 </head>
 <body>
@@ -813,6 +850,7 @@ function normPhone(raw){
   else if (d.startsWith('0')) d = d.slice(1);
   return /^(2\d|5\d)\d{7}$/.test(d) ? '+233' + d : null;
 }
+const PHONE_USED_MSG = 'This phone number has already been used. Sign in instead, or use a different number.';
 const maskPhone = ph => `+233 ${ph.slice(4, 6)} *** ${ph.slice(-4)}`;
 const sameWord = (a,b) => String(a).toLowerCase() === String(b).toLowerCase();
 const tone = id => { let h = 0; for (const c of id) h = (h*31 + c.charCodeAt(0)) % 360; return `hsl(${h} 22% 88%)`; };
@@ -897,6 +935,9 @@ function timeLabel(at){
     : d.toLocaleDateString(undefined, {month:'short', day:'numeric'});
 }
 function lastMsg(id){ const l = msgs[id] || []; return l[l.length - 1]; }
+const BACK_ARROW = '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5"/><path d="m12 19-7-7 7-7"/></svg>';
+const ENC_NOTICE = 'Messages are private. Only people in this chat can see them.';
+const encNoticeHtml = () => `<div class="enc-note"><svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true"><path d="M17 9h-1V7a4 4 0 0 0-8 0v2H7a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2Zm-7-2a2 2 0 0 1 4 0v2h-4V7Z"/></svg> ${esc(ENC_NOTICE)}</div>`;
 function matchBadge(p){
   return (profileComplete() ? `<span class="pmatch">${score(p)}% match</span>` : '');
 }
@@ -1253,6 +1294,9 @@ async function authSubmit(){
       const ph = normPhone($('#auth-phone').value);
       if (!ph){ err.textContent = 'Enter a valid Ghana number, for example 024 123 4567.'; return; }
       if (await usernameTaken(u)){ err.textContent = 'That username is already taken.'; return; }
+      // Check the number before any account is created
+      try { if ((await db.collection('phones').doc(ph).get()).exists){ err.textContent = PHONE_USED_MSG; return; } }
+      catch (_) { /* rules may block reads before sign-in; the transaction below still enforces it */ }
       const email = `${crypto.randomUUID()}@letsfind.app`;
       const cred = await auth.createUserWithEmailAndPassword(email, pw);
       const uid = cred.user.uid;
@@ -1264,7 +1308,7 @@ async function authSubmit(){
           const uSnap = await tx.get(uRef);
           const phSnap = await tx.get(phRef);
           if (uSnap.exists) throw new Error('That username is already taken.');
-          if (phSnap.exists) throw new Error('That phone number is already registered to another account.');
+          if (phSnap.exists) throw new Error(PHONE_USED_MSG);
           // Then all writes
           tx.set(uRef, {uid, email});
           tx.set(phRef, {uid});
@@ -1343,7 +1387,7 @@ function savePhoneFromModal(){
     const oldRef = me.phone ? db.collection('phones').doc(me.phone) : null;
     await db.runTransaction(async tx => {
       const snap = await tx.get(newRef);
-      if (snap.exists && snap.data().uid !== meUid) throw new Error('That phone number is already registered to another account.');
+      if (snap.exists && snap.data().uid !== meUid) throw new Error(PHONE_USED_MSG);
       if (!snap.exists) tx.set(newRef, {uid: meUid});
       if (oldRef) tx.delete(oldRef);
       tx.update(db.collection('accounts').doc(meUid), {phone: ph});
@@ -2039,16 +2083,15 @@ function renderThread(uid){
     ? '<div class="blocked-note">Messages are turned off while this chat is blocked.</div>'
     : waComposer(uid);
   return `<div class="thread-head">
-      <button class="btn quiet" data-act="back">Back</button>
-      <div class="avatar" style="width:38px;height:38px;font-size:13px;background:${tone(uid)};color:${toneInk(uid)}">${initials(p.name)}</div>
-      <div class="who"><button class="name" data-act="profile" data-id="${uid}">${blocked ? '🚫 ' : ''}${esc(p.name)}</button>${matchBadge(p)}</div>
+      <button type="button" class="back-arrow" data-act="back" aria-label="Back">${BACK_ARROW}</button>
+      <div class="avatar" style="width:40px;height:40px;font-size:13px;background:${tone(uid)};color:${toneInk(uid)}">${initials(p.name)}</div>
+      <div class="who">${presenceText(uid)}</div>
       <div class="actions thread-tools">
-        ${presenceText(uid)}
         <button type="button" class="dots-btn chat-dots" data-act="chat-menu" aria-label="Chat options">⋮</button>
       </div>
     </div>
     ${banner}
-    <div class="thread" id="thread" style="${chatStyle()}">${bubbles || empty}</div>
+    <div class="thread" id="thread" style="${chatStyle()}">${encNoticeHtml()}${bubbles || empty}</div>
     ${replyBar}
     ${composer}`;
 }
@@ -2570,8 +2613,8 @@ function renderLfThread(){
       <div class="bubble them" style="-webkit-user-select:text;user-select:text">${n.title ? `<b>${esc(n.title)}</b><br>` : ''}${esc(n.message || '')}</div>
       <div class="meta">${esc(timeFull(tsOf(n)))}</div></div>`).join('');
   return `<div class="thread-head">
-      <button class="btn quiet" data-act="back">Back</button>
-      ${LF_AVATAR.replace(/__W/g, '38')}
+      <button type="button" class="back-arrow" data-act="back" aria-label="Back">${BACK_ARROW}</button>
+      ${LF_AVATAR.replace(/__W/g, '40')}
       <div class="who"><div class="lf-name">letsfind</div><small class="lf-sub">Official messages</small></div>
     </div>
     <div class="thread" id="thread" style="${chatStyle()}">${bubbles || '<div class="thread-empty">No messages yet.</div>'}</div>
