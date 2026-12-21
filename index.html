@@ -381,6 +381,34 @@ nav.tabs button{min-width:58px;font-size:11px;padding:6px 4px}
 .rec-time{font-weight:700;font-variant-numeric:tabular-nums;color:var(--red)}
 .rec-hint{flex:1;font-size:13px;color:var(--text-muted);min-width:0}
 .voice-player{width:230px;max-width:100%;display:block}
+.msg-actions{display:flex;gap:12px;align-items:center}
+.reply-link.del{color:var(--red)}
+.dots-btn{background:none;border:0;color:var(--text-muted);font-size:20px;line-height:1;padding:2px 8px;cursor:pointer;border-radius:8px}
+.dots-btn:hover{background:var(--warm-gray);color:var(--ink)}
+.fwd-label{font-size:12px;color:var(--text-muted);font-style:italic;margin-bottom:3px}
+.fwd-list{display:flex;flex-direction:column;gap:6px;max-height:50vh;overflow:auto}
+.fwd-item{display:flex;align-items:center;gap:10px;background:#fff;border:1px solid var(--border);border-radius:12px;padding:8px 10px;cursor:pointer;font-size:14px;text-align:left;width:100%}
+.fwd-item:hover{border-color:var(--green)}
+.wa-row{display:flex;align-items:flex-end;gap:8px;margin-top:8px}
+.wa-pill{flex:1;display:flex;align-items:center;gap:2px;background:#202c33;border-radius:26px;padding:5px 6px 5px 6px;min-height:52px;min-width:0}
+.wa-pill input{flex:1;background:transparent;border:0;outline:none;color:#e9edef;font-size:16px;padding:8px 6px;min-width:0}
+.wa-pill input::placeholder{color:#8696a0}
+.wa-ic{background:none;border:0;color:#8696a0;width:40px;height:40px;border-radius:50%;display:flex;align-items:center;justify-content:center;cursor:pointer;flex:none;padding:0}
+.wa-ic:hover{color:#e9edef}
+.wa-ic svg,.wa-mic svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.wa-mic{width:52px;height:52px;border-radius:50%;background:#fff;border:0;display:flex;align-items:center;justify-content:center;cursor:pointer;flex:none;box-shadow:0 2px 10px rgba(0,0,0,.22);touch-action:none;color:#111b21;padding:0;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.wa-mic svg{width:24px;height:24px}
+.wa-mic.is-send{background:#00a884;color:#fff}
+.wa-mic.recording{background:#00a884;color:#fff;box-shadow:0 0 0 10px rgba(0,168,132,.25)}
+.wa-rec{flex:1;display:flex;align-items:center;gap:12px;background:#202c33;border-radius:26px;padding:0 18px;min-height:52px;color:#e9edef;min-width:0}
+.wa-rec .rec-time{color:#e9edef;font-weight:600;font-variant-numeric:tabular-nums}
+.wa-slide{flex:1;text-align:center;color:#8696a0;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wa-slide.cancel{color:#ff6b6b;font-weight:600}
+.msg-img{display:block;max-width:240px;width:100%;border-radius:10px;margin-bottom:4px}
+.doc-card{display:flex;align-items:center;gap:10px;background:rgba(0,0,0,.05);border-radius:10px;padding:10px 12px;margin-bottom:4px;color:inherit;text-decoration:none;min-width:200px}
+.doc-card:hover{background:rgba(0,0,0,.09)}
+.doc-ico{font-size:22px}
+.doc-name{font-weight:600;font-size:14px;word-break:break-all}
 </style>
 </head>
 <body>
@@ -554,6 +582,9 @@ nav.tabs button{min-width:58px;font-size:11px;padding:6px 4px}
   </div>
 </div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
+<input type="file" id="file-photo" accept="image/*" hidden>
+<input type="file" id="file-camera" accept="image/*" capture="environment" hidden>
+<input type="file" id="file-doc" accept=".pdf,.doc,.docx,.txt,.xls,.xlsx,.ppt,.pptx,.zip" hidden>
 
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
@@ -868,7 +899,8 @@ async function loadMessages(){
     const other = r.sender_id === meUid ? r.recipient_id : r.sender_id;
     const from = r.sender_id === meUid ? 'me' : 'them';
     (msgs[other] = msgs[other] || []).push({id: r.id, from, text: r.text || '', at: tsOf(r), read: !!r.is_read,
-      replyTo: r.reply_to || null, audio: r.audio || null, secs: r.audio_secs || 0});
+      replyTo: r.reply_to || null, audio: r.audio || null, secs: r.audio_secs || 0, forwarded: !!r.forwarded,
+      image: r.image || null, file: r.file || null, fileName: r.file_name || '', fileType: r.file_type || ''});
     if (from === 'them' && !r.is_read) unread[other] = true;
   });
 }
@@ -1360,7 +1392,7 @@ function renderMessages(){
     body = conv.map(p => {
       const lm = lastMsg(p.id);
       const n = unreadCountOf(p.id);
-      const preview = rel[p.id] === 'blocked' ? 'Chat blocked' : (n > 1 ? `${n} new messages` : (lm ? (lm.from === 'me' ? 'You: ' : '') + (lm.text || '🎤 Voice note') : 'No messages yet. Say hello.'));
+      const preview = rel[p.id] === 'blocked' ? 'Chat blocked' : (n > 1 ? `${n} new messages` : (lm ? (lm.from === 'me' ? 'You: ' : '') + previewText(lm) : 'No messages yet. Say hello.'));
       const isUnread = !!unread[p.id];
       return `<div class="conv ${isUnread ? 'unread' : ''}" role="button" tabindex="0" data-act="open" data-id="${p.id}">
         <div class="avatar" style="background:${tone(p.id)};color:${toneInk(p.id)}">${initials(p.name)}</div>
@@ -1778,9 +1810,10 @@ function renderThread(uid){
     const tick = mine ? (m.pending ? '<span class="tick">○</span>' : (m.read ? '<span class="tick read">✓✓</span>' : '<span class="tick">✓</span>')) : '';
     return `<div class="msg-wrap ${mine ? 'me' : 'them'}">
       ${m.replyTo ? `<div class="quote"><b>${m.replyTo.from === 'me' ? 'You' : esc(first(p))}</b>${esc(m.replyTo.text)}</div>` : ''}
-      <div class="bubble ${mine ? 'me' : 'them'}" data-mid="${esc(m.id)}" data-text="${esc(m.text || '🎤 Voice note')}">${m.audio ? `<audio class="voice-player" controls preload="metadata" src="${m.audio}"></audio>` : ''}${m.text ? esc(m.text) : ''}</div>
+      ${m.forwarded ? '<div class="fwd-label">↪ Forwarded</div>' : ''}
+      <div class="bubble ${mine ? 'me' : 'them'}" data-mid="${esc(m.id)}" data-text="${esc(previewText(m))}">${m.image ? `<img class="msg-img" src="${m.image}" alt="Photo">` : ''}${m.file ? `<a class="doc-card" href="${m.file}" download="${esc(m.fileName || 'document')}"><span class="doc-ico">📄</span><span class="doc-name">${esc(m.fileName || 'Document')}</span></a>` : ''}${m.audio ? `<audio class="voice-player" controls preload="metadata" src="${m.audio}"></audio>` : ''}${m.text ? esc(m.text) : ''}</div>
       <div class="meta">${esc(timeFull(m.at))} ${tick}</div>
-      ${!mine && !m.pending && !blocked ? `<button type="button" class="reply-link" data-act="reply" data-mid="${esc(m.id)}" data-text="${esc(m.text)}">Reply</button>` : ''}
+      ${!m.pending ? `<div class="msg-actions"><button type="button" class="dots-btn" data-act="msg-menu" data-mid="${esc(m.id)}" data-mine="${mine ? 1 : 0}" aria-label="Message options">⋮</button></div>` : ''}
     </div>`;
   }).join('');
   const empty = blocked ? '<div class="thread-empty">No messages in this chat.</div>'
@@ -1797,16 +1830,7 @@ function renderThread(uid){
     : `<button class="btn quiet danger-text" data-act="block" data-id="${uid}" type="button">Block</button>`;
   const composer = blocked
     ? '<div class="blocked-note">Messages are turned off while this chat is blocked.</div>'
-    : recState && recState.uid === uid ? recBarHtml() : `<div class="emoji-panel" id="emoji-panel" hidden>
-        <input type="search" id="emoji-search" placeholder="Search emojis, e.g. love, food, football" autocomplete="off" aria-label="Search emojis">
-        <div class="emoji-grid" id="emoji-grid">${emojis}</div>
-      </div>
-      <form class="composer" id="composer" autocomplete="off">
-        <button type="button" class="btn quiet emo-btn" data-act="emoji-toggle" aria-label="Emoji">😊</button>
-        <button type="button" class="btn quiet emo-btn" data-act="voice-start" aria-label="Record voice note">🎤</button>
-        <input type="text" id="msg-in" placeholder="Write a message to ${esc(first(p))}" maxlength="500">
-        <button class="btn primary" type="submit">Send</button>
-      </form>`;
+    : waComposer(uid);
   return `<div class="thread-head">
       <button class="btn quiet" data-act="back">Back</button>
       <div class="avatar" style="width:38px;height:38px;font-size:13px;background:${tone(uid)};color:${toneInk(uid)}">${initials(p.name)}</div>
@@ -1913,7 +1937,8 @@ let msgUnsubs = [], lastSent = [], lastRecv = [];
 function buildMessages(){
   const seen = new Map();
   [...lastSent, ...lastRecv].forEach(d => seen.set(d.id, d));
-  const list = [...seen.values()].sort((x, y) => tsOf(x) - tsOf(y));
+  const hidden = new Set(hiddenIds());
+  const list = [...seen.values()].filter(r => !hidden.has(r.id)).sort((x, y) => tsOf(x) - tsOf(y));
   msgs = {}; unread = {};
   list.forEach(r => {
     const other = r.sender_id === meUid ? r.recipient_id : r.sender_id;
@@ -2595,6 +2620,244 @@ document.addEventListener('visibilitychange', () => {
 });
 window.addEventListener('pagehide', () => { if (meUid) setPresence(false); });
 
+/* ---------- WhatsApp-style composer, attachments and hold-to-record ---------- */
+const ICON_EMOJI = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8.5 14c.8 1.2 2 1.8 3.5 1.8s2.7-.6 3.5-1.8"/><circle cx="9" cy="10" r=".6"/><circle cx="15" cy="10" r=".6"/></svg>';
+const ICON_CLIP = '<svg viewBox="0 0 24 24"><path d="M21.4 11.6 12.2 20.8a5.5 5.5 0 0 1-7.8-7.8l9.2-9.2a3.7 3.7 0 0 1 5.2 5.2l-9.2 9.2a1.8 1.8 0 0 1-2.6-2.6l8.5-8.5"/></svg>';
+const ICON_CAM = '<svg viewBox="0 0 24 24"><path d="M4 7h3l2-2.5h6L17 7h3v12H4z"/><circle cx="12" cy="12.5" r="3.5"/></svg>';
+const ICON_MIC = '<svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg>';
+const ICON_SEND = '<svg viewBox="0 0 24 24"><path d="M3 11.5 21 3l-5.5 18-3.5-7.5z"/></svg>';
+
+function previewText(m){
+  if (!m) return '';
+  if (m.text) return m.text;
+  if (m.audio) return '🎤 Voice note';
+  if (m.image) return '📷 Photo';
+  if (m.file) return '📄 ' + (m.fileName || 'Document');
+  return '';
+}
+function waComposer(uid){
+  const recOn = !!(recState && recState.uid === uid);
+  const elapsed = recOn ? fmtSecs(Math.floor((Date.now() - recState.started) / 1000)) : '0:00';
+  return `<div class="emoji-panel" id="emoji-panel" hidden>
+      <input type="search" id="emoji-search" placeholder="Search emojis, e.g. love, food, football" autocomplete="off" aria-label="Search emojis">
+      <div class="emoji-grid" id="emoji-grid">${emojiButtons('')}</div>
+    </div>
+    <div class="wa-row">
+      <form class="wa-pill" id="composer" autocomplete="off" ${recOn ? 'hidden' : ''}>
+        <button type="button" class="wa-ic" data-act="emoji-toggle" aria-label="Emoji">${ICON_EMOJI}</button>
+        <input type="text" id="msg-in" placeholder="Message" maxlength="500" autocomplete="off">
+        <button type="button" class="wa-ic" data-act="attach" aria-label="Attach">${ICON_CLIP}</button>
+        <button type="button" class="wa-ic" data-act="camera" aria-label="Camera">${ICON_CAM}</button>
+      </form>
+      <div class="wa-rec" id="wa-rec" ${recOn ? '' : 'hidden'}>
+        <span class="rec-dot"></span><span class="rec-time" id="rec-time">${elapsed}</span>
+        <span class="wa-slide" id="wa-slide">‹ Slide to cancel</span>
+      </div>
+      <button type="button" class="wa-mic ${recOn ? 'recording' : ''}" id="wa-mic" aria-label="Hold to record">${ICON_MIC}</button>
+    </div>`;
+}
+function setRecordingUi(on){
+  const pill = $('#composer'), rec = $('#wa-rec'), mic = $('#wa-mic');
+  if (pill) pill.hidden = on;
+  if (rec) rec.hidden = !on;
+  if (mic) mic.classList.toggle('recording', on);
+  const sl = $('#wa-slide');
+  if (sl){ sl.textContent = '‹ Slide to cancel'; sl.classList.remove('cancel'); }
+}
+let micDown = null;
+async function startVoice(uid, hold = false){
+  if (!uid || rel[uid] !== 'connected') return;
+  if (!navigator.mediaDevices || !window.MediaRecorder){ toast('Voice notes are not supported in this browser.'); return; }
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({audio: true}); }
+  catch (e) { toast('Allow microphone access to record voice notes.'); return; }
+  if (hold && !micDown){ stream.getTracks().forEach(t => t.stop()); return; }
+  const type = pickAudioType();
+  const rec = new MediaRecorder(stream, type ? {mimeType: type, audioBitsPerSecond: 16000} : {audioBitsPerSecond: 16000});
+  const chunks = [];
+  rec.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
+  recState = {uid, rec, chunks, stream, started: Date.now(), timer: null, mime: rec.mimeType || type || 'audio/webm'};
+  rec.start();
+  setRecordingUi(true);
+  recState.timer = setInterval(() => {
+    if (!recState) return;
+    const el = $('#rec-time');
+    if (el) el.textContent = fmtSecs(Math.floor((Date.now() - recState.started) / 1000));
+    if (Date.now() - recState.started >= VOICE_MAX_MS) stopVoice('send');
+  }, 250);
+}
+function stopVoice(mode){
+  const st = recState;
+  if (!st) return;
+  recState = null;
+  clearInterval(st.timer);
+  setRecordingUi(false);
+  st.rec.onstop = async () => {
+    st.stream.getTracks().forEach(t => t.stop());
+    if (mode !== 'send') return;
+    const secs = Math.max(1, Math.round((Date.now() - st.started) / 1000));
+    try {
+      const audio = await blobToDataUrl(new Blob(st.chunks, {type: st.mime}));
+      if (audio.length > VOICE_MAX_CHARS){ toast('That voice note is too long. Keep it under 30 seconds.'); return; }
+      sendVoice(st.uid, audio, secs);
+    } catch (e) { toast(friendly(e)); }
+  };
+  if (st.rec.state !== 'inactive') st.rec.stop(); else st.rec.onstop();
+}
+document.addEventListener('pointerdown', e => {
+  const mic = e.target.closest('#wa-mic');
+  if (!mic || mic.classList.contains('is-send') || !openThread) return;
+  e.preventDefault();
+  micDown = {x: e.clientX, t: Date.now(), cancel: false};
+  startVoice(openThread, true);
+}, {passive: false});
+document.addEventListener('pointermove', e => {
+  if (!micDown || !recState) return;
+  const cancel = e.clientX - micDown.x < -80;
+  if (cancel === micDown.cancel) return;
+  micDown.cancel = cancel;
+  const sl = $('#wa-slide');
+  if (sl){ sl.textContent = cancel ? 'Release to cancel' : '‹ Slide to cancel'; sl.classList.toggle('cancel', cancel); }
+});
+function endMicHold(){
+  if (!micDown) return;
+  const held = Date.now() - micDown.t, cancel = micDown.cancel;
+  micDown = null;
+  if (!recState) return;
+  if (cancel) return stopVoice('cancel');
+  if (held < 700){ toast('Hold the mic to record a voice note'); return stopVoice('cancel'); }
+  stopVoice('send');
+}
+document.addEventListener('pointerup', endMicHold);
+document.addEventListener('pointercancel', endMicHold);
+
+function openAttachMenu(){
+  modal('Send', '<p class="hint">Choose what to send</p>', [
+    {label:'Photo', fn:() => $('#file-photo').click()},
+    {label:'Camera', fn:() => $('#file-camera').click()},
+    {label:'Document', fn:() => $('#file-doc').click()},
+    {label:'Cancel', fn:() => {}}
+  ]);
+}
+function resizeImage(file, max){
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    const src = URL.createObjectURL(file);
+    img.onload = () => {
+      const scale = Math.min(1, max / Math.max(img.width, img.height));
+      const c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(img.width * scale));
+      c.height = Math.max(1, Math.round(img.height * scale));
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      let q = 0.8, out = c.toDataURL('image/jpeg', q);
+      while (out.length > 700000 && q > 0.4){ q -= 0.15; out = c.toDataURL('image/jpeg', q); }
+      URL.revokeObjectURL(src);
+      resolve(out);
+    };
+    img.onerror = () => { URL.revokeObjectURL(src); reject(new Error('Could not read that photo.')); };
+    img.src = src;
+  });
+}
+async function handleImage(file){
+  if (!file || !openThread || rel[openThread] !== 'connected') return;
+  if (!file.type.startsWith('image/')){ toast('Choose a photo'); return; }
+  try {
+    const url = await resizeImage(file, 1280);
+    if (url.length > 700000){ toast('That photo is still too large. Try a smaller one.'); return; }
+    sendAttachment(openThread, {image: url});
+  } catch (e) { toast(friendly(e)); }
+}
+async function handleDoc(file){
+  if (!file || !openThread || rel[openThread] !== 'connected') return;
+  if (file.size > 480 * 1024){ toast('Documents must be under 480 KB for now.'); return; }
+  try {
+    const url = await blobToDataUrl(file);
+    if (url.length > 700000){ toast('That document is too large.'); return; }
+    sendAttachment(openThread, {file: url, file_name: file.name.slice(0, 200), file_type: file.type || 'application/octet-stream'});
+  } catch (e) { toast(friendly(e)); }
+}
+function sendAttachment(uid, extra){
+  if (!uid || rel[uid] !== 'connected') return;
+  const tmpId = 'tmp-' + Date.now();
+  (msgs[uid] = msgs[uid] || []).push({id: tmpId, from: 'me', text: '', at: Date.now(), read: false, pending: true,
+    replyTo: null, audio: null, secs: 0, image: extra.image || null, file: extra.file || null,
+    fileName: extra.file_name || '', fileType: extra.file_type || '', forwarded: false});
+  render();
+  const data = Object.assign({sender_id: meUid, recipient_id: uid, text: '', is_read: false, created_at: serverTime()}, extra);
+  db.collection('messages').add(data).catch(e => {
+    msgs[uid] = (msgs[uid] || []).filter(m => m.id !== tmpId);
+    render();
+    toast(friendly(e));
+  });
+}
+
+/* ---------- Message options: reply, forward, delete ---------- */
+function findMessage(mid){ return Object.values(msgs).flat().find(x => x.id === mid); }
+function openMessageMenu(mid, mine){
+  const m = findMessage(mid);
+  if (!m) return;
+  const blocked = rel[openThread] === 'blocked';
+  const buttons = [];
+  if (!blocked) buttons.push({label:'Reply', fn:() => startReply(mid, m.text || '🎤 Voice note', m.from)});
+  buttons.push({label:'Forward', fn:() => openForwardModal(mid)});
+  buttons.push({label:'Delete', cls:'danger', fn:() => openDeleteModal(mid, mine)});
+  buttons.push({label:'Cancel', fn:() => {}});
+  modal('Message options', `<p class="hint">${esc((m.text || '🎤 Voice note').slice(0, 120))}</p>`, buttons);
+}
+function openForwardModal(mid){
+  const people = PEOPLE.filter(p => rel[p.id] === 'connected');
+  const list = people.length
+    ? people.map(p => `<button type="button" class="fwd-item" data-fwd="${p.id}" data-mid="${esc(mid)}"><span class="avatar" style="width:32px;height:32px;font-size:11px;background:${tone(p.id)};color:${toneInk(p.id)}">${initials(p.name)}</span>${esc(p.name)}</button>`).join('')
+    : '<p class="hint">You have no connections to forward to yet.</p>';
+  modal('Forward to', `<div class="fwd-list">${list}</div>`, [{label:'Cancel', fn:() => {}}]);
+}
+function forwardMessage(mid, toUid){
+  const m = findMessage(mid);
+  if (!m || rel[toUid] !== 'connected'){ toast('Choose a connected member to forward to'); return; }
+  const data = {sender_id: meUid, recipient_id: toUid, text: m.text || '', is_read: false, forwarded: true, created_at: serverTime()};
+  if (m.audio){ data.audio = m.audio; data.audio_secs = m.secs || 0; }
+  if (m.image){ data.image = m.image; }
+  if (m.file){ data.file = m.file; data.file_name = m.fileName || 'document'; data.file_type = m.fileType || 'application/octet-stream'; }
+  db.collection('messages').add(data)
+    .then(() => toast(`Forwarded to ${first(person(toUid))}`))
+    .catch(e => toast(friendly(e)));
+}
+
+/* ---------- Delete messages ---------- */
+function hiddenIds(){
+  try { return JSON.parse(localStorage.getItem('lf_hidden_' + meUid) || '[]'); } catch (e) { return []; }
+}
+function saveHidden(list){
+  try { localStorage.setItem('lf_hidden_' + meUid, JSON.stringify(list)); } catch (e) {}
+}
+function openDeleteModal(mid, mine){
+  const buttons = [];
+  if (mine) buttons.push({label:'Delete for everyone', cls:'danger', fn:() => deleteMessage(mid, true)});
+  buttons.push({label:'Delete for me', cls:'danger', fn:() => deleteMessage(mid, false)});
+  buttons.push({label:'Cancel', fn:() => {}});
+  modal('Delete message?', `<p>${mine
+    ? 'Delete for everyone removes this message, including any voice note, from both chats. Delete for me only hides it on this device.'
+    : 'Delete for me hides this message on your device only.'}</p>`, buttons);
+}
+function removeLocalMessage(mid){
+  Object.keys(msgs).forEach(k => { msgs[k] = msgs[k].filter(m => m.id !== mid); });
+  render();
+}
+async function deleteMessage(mid, everyone){
+  if (mid.startsWith('tmp-')){ removeLocalMessage(mid); return; }
+  if (everyone){
+    try { await db.collection('messages').doc(mid).delete(); }
+    catch (e) { toast(friendly(e)); return; }
+    toast('Message deleted for everyone');
+  } else {
+    const h = hiddenIds();
+    if (!h.includes(mid)) h.push(mid);
+    saveHidden(h);
+    toast('Message deleted for you');
+  }
+  removeLocalMessage(mid);
+}
+
 /* ---------- Voice notes ---------- */
 let recState = null;
 const VOICE_MAX_MS = 30000;
@@ -2611,44 +2874,6 @@ function blobToDataUrl(blob){
     r.onerror = reject;
     r.readAsDataURL(blob);
   });
-}
-async function startVoice(uid){
-  if (!uid || rel[uid] !== 'connected') return;
-  if (!navigator.mediaDevices || !window.MediaRecorder){ toast('Voice notes are not supported in this browser.'); return; }
-  let stream;
-  try { stream = await navigator.mediaDevices.getUserMedia({audio: true}); }
-  catch (e) { toast('Allow microphone access to record voice notes.'); return; }
-  const type = pickAudioType();
-  const rec = new MediaRecorder(stream, type ? {mimeType: type, audioBitsPerSecond: 16000} : {audioBitsPerSecond: 16000});
-  const chunks = [];
-  rec.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
-  recState = {uid, rec, chunks, stream, started: Date.now(), timer: null, mime: rec.mimeType || type || 'audio/webm'};
-  rec.start();
-  recState.timer = setInterval(() => {
-    if (!recState) return;
-    const el = $('#rec-time');
-    if (el) el.textContent = fmtSecs(Math.floor((Date.now() - recState.started) / 1000));
-    if (Date.now() - recState.started >= VOICE_MAX_MS) stopVoice('send');
-  }, 250);
-  render();
-}
-function stopVoice(mode){
-  const st = recState;
-  if (!st) return;
-  recState = null;
-  clearInterval(st.timer);
-  st.rec.onstop = async () => {
-    st.stream.getTracks().forEach(t => t.stop());
-    if (mode !== 'send'){ render(); return; }
-    const secs = Math.max(1, Math.round((Date.now() - st.started) / 1000));
-    try {
-      const audio = await blobToDataUrl(new Blob(st.chunks, {type: st.mime}));
-      if (audio.length > VOICE_MAX_CHARS){ toast('That voice note is too long. Keep it under 30 seconds.'); render(); return; }
-      sendVoice(st.uid, audio, secs);
-    } catch (e) { toast(friendly(e)); render(); }
-  };
-  if (st.rec.state !== 'inactive') st.rec.stop(); else st.rec.onstop();
-  render();
 }
 function recBarHtml(){
   const elapsed = recState ? fmtSecs(Math.floor((Date.now() - recState.started) / 1000)) : '0:00';
@@ -2720,7 +2945,7 @@ function renderRailList(){
     const lm = lastMsg(p.id);
     const isUnread = !!unread[p.id];
     const n = unreadCountOf(p.id);
-    const preview = n > 1 ? `${n} new messages` : (lm ? (lm.from === 'me' ? 'You: ' : '') + (lm.text || '🎤 Voice note') : 'No messages yet');
+    const preview = n > 1 ? `${n} new messages` : (lm ? (lm.from === 'me' ? 'You: ' : '') + previewText(lm) : 'No messages yet');
     return `<div class="rail-conv ${isUnread ? 'unread' : ''}" role="button" tabindex="0" data-act="open" data-id="${p.id}">
       <div class="avatar" style="width:36px;height:36px;font-size:12px;background:${tone(p.id)};color:${toneInk(p.id)}">${initials(p.name)}</div>
       <div class="t"><div class="n">${rel[p.id] === 'blocked' ? '🚫 ' : ''}${esc(p.name)}${presenceDot(p.id)}</div><div class="p">${esc(preview)}</div></div>
@@ -2847,6 +3072,18 @@ document.addEventListener('submit', e => {
 });
 
 document.addEventListener('click', e => {
+  const wm = e.target.closest('#wa-mic');
+  if (wm && wm.classList.contains('is-send')){
+    const inp = $('#msg-in');
+    const text = inp ? inp.value : '';
+    if (inp) inp.value = '';
+    wm.classList.remove('is-send');
+    wm.innerHTML = ICON_MIC;
+    sendMessage(openThread, text);
+    return;
+  }
+  const fw = e.target.closest('[data-fwd]');
+  if (fw){ closeModal(); forwardMessage(fw.dataset.mid, fw.dataset.fwd); return; }
   const so = e.target.closest('[data-subopt]');
   if (so && picker){
     const v = so.dataset.subopt;
@@ -2909,9 +3146,13 @@ document.addEventListener('click', e => {
   else if (act === 'cancel-reply'){ replyDraft = null; render(); }
   else if (act === 'pin') togglePin(id);
   else if (act === 'voice-start') startVoice(openThread);
+  else if (act === 'attach') openAttachMenu();
+  else if (act === 'camera') $('#file-camera').click();
   else if (act === 'voice-cancel') stopVoice('cancel');
   else if (act === 'voice-send') stopVoice('send');
   else if (act === 'reply') startReply(a.dataset.mid, a.dataset.text, 'them');
+  else if (act === 'del-msg') openDeleteModal(a.dataset.mid, a.dataset.mine === '1');
+  else if (act === 'msg-menu') openMessageMenu(a.dataset.mid, a.dataset.mine === '1');
   else if (act === 'emoji-toggle'){ const pn = $('#emoji-panel'); if (pn) pn.hidden = !pn.hidden; }
   else if (act === 'report') openReport(id);
   else if (act === 'block') confirmBlock(id);
@@ -2992,6 +3233,12 @@ function confirmBlock(uid){
 
 document.addEventListener('input', e => {
   const el = e.target;
+  if (el.id === 'msg-in'){
+    const b = $('#wa-mic');
+    const has = !!el.value.trim();
+    if (b){ b.classList.toggle('is-send', has); b.innerHTML = has ? ICON_SEND : ICON_MIC; }
+    return;
+  }
   if (el.id === 'gq'){ gq = el.value; render(); return; }
   if (el.id === 'm-name'){ me.name = el.value; return; }
   if (el.id === 'm-age'){ me.age = +el.value || 25; return; }
@@ -3018,6 +3265,9 @@ document.addEventListener('input', e => {
   if (f === 'ageMax'){ filters.ageMax = Math.max(+el.value || 99, filters.ageMin); updateDiscoverResults(); return; }
 });
 document.addEventListener('change', e => {
+  const t = e.target;
+  if (t.id === 'file-photo' || t.id === 'file-camera'){ const f = t.files[0]; t.value = ''; handleImage(f); return; }
+  if (t.id === 'file-doc'){ const f = t.files[0]; t.value = ''; handleDoc(f); return; }
   if (e.target.id === 'm-gender'){ me.gender = e.target.value; return; }
   if (e.target.id === 'm-look'){ me.lookingFor = e.target.value; return; }
   if (e.target.id === 'm-region'){ me.region = e.target.value; return; }
