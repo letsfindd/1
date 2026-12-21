@@ -534,6 +534,23 @@ body.no-top .topbar{display:none}
 .lf-av .flag i{width:6px}
 .thread-head .who small.lf-sub{color:rgba(255,255,255,.7)}
 .lf-name{font-weight:600;font-size:15px;color:#fff}
+
+/* Messages list, WhatsApp style */
+.msgs-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
+.msgs-head h1{margin:0}
+.msgs-search{position:relative;margin-bottom:14px}
+.msgs-search input{width:100%;padding:14px 18px 14px 48px;border-radius:30px;border:0;background:var(--warm-gray);font-size:15px;outline:none;color:var(--text)}
+.msgs-search input:focus{box-shadow:0 0 0 2px var(--green)}
+.msgs-search svg{position:absolute;left:18px;top:50%;transform:translateY(-50%);width:20px;height:20px;fill:none;stroke:var(--text-muted);stroke-width:2;stroke-linecap:round;pointer-events:none}
+.msg-filters{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}
+.mchip{border:1.5px solid var(--border);background:transparent;color:var(--text-mid);border-radius:30px;padding:8px 18px;font-size:14px;font-weight:500;cursor:pointer;transition:all .2s}
+.mchip:hover{border-color:var(--green);color:var(--green)}
+.mchip.on{background:var(--green-pale);border-color:var(--green);color:var(--green);font-weight:600}
+.conv{border-radius:14px;border-color:transparent;background:transparent;margin-bottom:2px;padding:12px 10px}
+.conv:hover{background:#fff;transform:none;box-shadow:none;border-color:var(--border)}
+.conv .avatar{width:52px;height:52px;font-size:16px}
+.conv-prev .tick{margin:0 2px 0 0}
+.pinned-mark{font-size:13px;flex:none}
 </style>
 </head>
 <body>
@@ -1518,34 +1535,85 @@ function renderConnections(){
 }
 
 /* ---------- Messages ---------- */
+let msgFilter = 'all', msgQuery = '';
+function convPreviewHtml(p){
+  if (rel[p.id] === 'blocked') return 'Chat blocked';
+  const lm = lastMsg(p.id), n = unreadCountOf(p.id);
+  if (n > 1) return esc(`${n} new messages`);
+  if (!lm) return 'No messages yet. Say hello.';
+  const tick = lm.from === 'me' ? (lm.pending ? '<span class="tick">○</span> ' : (lm.read ? '<span class="tick read">✓✓</span> ' : '<span class="tick">✓✓</span> ')) : '';
+  return tick + esc(previewText(lm));
+}
+function convListHtml(){
+  const q = msgQuery.trim().toLowerCase();
+  let conv = PEOPLE.filter(p => (rel[p.id] === 'connected' || rel[p.id] === 'blocked') && !isChatHidden(p.id))
+    .sort((a,b) => (isPinned(b.id) - isPinned(a.id)) || (new Date((lastMsg(b.id) || {}).at || 0)) - (new Date((lastMsg(a.id) || {}).at || 0)));
+  if (msgFilter === 'unread') conv = conv.filter(p => unread[p.id]);
+  if (msgFilter === 'pinned') conv = conv.filter(p => isPinned(p.id));
+  if (q) conv = conv.filter(p => p.name.toLowerCase().includes(q) || previewText(lastMsg(p.id)).toLowerCase().includes(q));
+  const showLf = notices.length && !selMode && (msgFilter === 'all' || (msgFilter === 'unread' && lfUnread()))
+    && (!q || 'letsfind'.includes(q) || lfPreview().toLowerCase().includes(q));
+  const rows = conv.map(p => {
+    const lm = lastMsg(p.id);
+    const isUnread = !!unread[p.id];
+    return `<div class="conv ${isUnread ? 'unread' : ''} ${selMode && selSet.has(p.id) ? 'sel' : ''}" role="button" tabindex="0" data-act="open" data-id="${p.id}">
+      ${selMode ? `<span class="sel-dot ${selSet.has(p.id) ? 'on' : ''}">✓</span>` : ''}
+      <div class="avatar" style="background:${tone(p.id)};color:${toneInk(p.id)}">${initials(p.name)}</div>
+      <div class="conv-main">
+        <div class="conv-top"><span style="color:inherit;font-weight:600;font-size:15px">${rel[p.id] === 'blocked' ? '🚫 ' : ''}${esc(p.name)}</span>${presenceDot(p.id)}<span>${timeLabel(lm && lm.at)}</span></div>
+        <div class="conv-prev">${convPreviewHtml(p)}</div>
+      </div>
+      ${isPinned(p.id) ? '<span class="pinned-mark" title="Pinned">📌</span>' : ''}
+      ${selMode ? '' : `<button type="button" class="pin-btn" data-act="pin" data-id="${p.id}">${isPinned(p.id) ? 'Unpin' : 'Pin'}</button>`}
+      ${isUnread ? '<span class="udot" aria-label="Unread"></span>' : ''}
+    </div>`;
+  }).join('');
+  const html = (showLf ? lfRowHtml() : '') + rows;
+  if (html) return html;
+  if (q) return '<div class="empty">No chats match your search.</div>';
+  if (msgFilter === 'unread') return '<div class="empty">No unread chats.</div>';
+  if (msgFilter === 'pinned') return '<div class="empty">No pinned chats yet. Tap Pin on a chat to keep it at the top.</div>';
+  return '<div class="empty">Messages appear here once you are connected with someone.</div>';
+}
 function renderMessages(){
   if (openThread === LF_ID) return renderLfThread();
   if (openThread && (rel[openThread] === 'connected' || rel[openThread] === 'blocked')) return renderThread(openThread);
   openThread = null;
-  const conv = PEOPLE.filter(p => (rel[p.id] === 'connected' || rel[p.id] === 'blocked') && !isChatHidden(p.id))
-    .sort((a,b) => (isPinned(b.id) - isPinned(a.id)) || (new Date((lastMsg(b.id) || {}).at || 0)) - (new Date((lastMsg(a.id) || {}).at || 0)));
-  let body;
-  if (!conv.length){
-    body = notices.length ? '' : '<div class="empty">Messages appear here once you are connected with someone.</div>';
-  } else {
-    body = conv.map(p => {
-      const lm = lastMsg(p.id);
-      const n = unreadCountOf(p.id);
-      const preview = rel[p.id] === 'blocked' ? 'Chat blocked' : (n > 1 ? `${n} new messages` : (lm ? (lm.from === 'me' ? 'You: ' : '') + previewText(lm) : 'No messages yet. Say hello.'));
-      const isUnread = !!unread[p.id];
-      return `<div class="conv ${isUnread ? 'unread' : ''} ${selMode && selSet.has(p.id) ? 'sel' : ''}" role="button" tabindex="0" data-act="open" data-id="${p.id}">
-        ${selMode ? `<span class="sel-dot ${selSet.has(p.id) ? 'on' : ''}">✓</span>` : ''}
-        <div class="avatar" style="background:${tone(p.id)};color:${toneInk(p.id)}">${initials(p.name)}</div>
-        <div class="conv-main">
-          <div class="conv-top"><span style="color:inherit;font-weight:600;font-size:14.5px">${rel[p.id] === 'blocked' ? '🚫 ' : ''}${esc(p.name)}</span>${presenceDot(p.id)}<span>${timeLabel(lm && lm.at)}</span></div>
-          <div class="conv-prev">${esc(preview)}</div>
-        </div>
-        <button type="button" class="pin-btn" data-act="pin" data-id="${p.id}">${isPinned(p.id) ? 'Unpin' : 'Pin'}</button>
-        ${isUnread ? '<span class="udot" aria-label="Unread"></span>' : ''}
-      </div>`;
-    }).join('');
-  }
-  return `<h1>Messages</h1><p class="lead">Conversations with your connections.</p>${selMode ? selBarHtml() : ''}${selMode ? '' : lfRowHtml()}${body}`;
+  const chip = (v, label) => `<button type="button" class="mchip ${msgFilter === v ? 'on' : ''}" data-mfilter="${v}">${label}</button>`;
+  return `<div class="msgs-head"><h1>Messages</h1>
+      <button type="button" class="dots-btn chat-dots" data-act="msgs-menu" aria-label="Menu">⋮</button></div>
+    <div class="msgs-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/></svg>
+      <input type="search" id="msg-search" value="${esc(msgQuery)}" placeholder="Search chats" autocomplete="off" aria-label="Search chats"></div>
+    <div class="msg-filters">${chip('all', 'All')}${chip('unread', 'Unread')}${chip('pinned', 'Pinned')}</div>
+    ${selMode ? selBarHtml() : ''}
+    <div id="conv-list">${convListHtml()}</div>`;
+}
+function openMsgsMenu(btn){
+  closeMsgPop();
+  const items = [
+    {k:'select', label:'Select chats'},
+    {k:'readall', label:'Mark all as read'},
+    {k:'settings', label:'Chat settings'}
+  ];
+  const el = document.createElement('div');
+  el.className = 'msg-pop col';
+  el.innerHTML = items.map(i => `<button type="button" class="mp-btn" data-mpop="${i.k}">${esc(i.label)}</button>`).join('');
+  document.body.appendChild(el);
+  const r = btn.getBoundingClientRect();
+  const w = el.offsetWidth, h = el.offsetHeight;
+  el.style.left = Math.max(8, Math.min(r.right - w, window.innerWidth - w - 8)) + 'px';
+  let top = r.bottom + 6;
+  if (top + h > window.innerHeight - 8) top = Math.max(8, r.top - h - 6);
+  el.style.top = top + 'px';
+  popMenu = el;
+}
+async function markAllRead(){
+  const ids = Object.keys(unread).filter(id => rel[id] === 'connected' || rel[id] === 'blocked');
+  if (!ids.length && !lfUnread()){ toast('No unread messages'); return; }
+  for (const id of ids) await markRead(id);
+  lfMarkSeen();
+  render();
+  toast('All chats marked as read');
 }
 const EMOJI_LIST = [
   ["😀", "smile,happy,grin,face"],
@@ -2294,7 +2362,6 @@ function renderAdminTable(){
         <td class="aact">
           <button class="btn quiet" data-adm="details" data-id="${o.id}">Details</button>
           <button class="btn quiet" data-adm="msg-user" data-id="${o.id}">Message</button>
-          <button class="btn quiet" data-adm="edit" data-id="${o.id}">Edit</button>
           ${A.susp.has(o.id)
             ? `<button class="btn quiet" data-adm="restore" data-id="${o.id}">Restore</button>`
             : `<button class="btn quiet" data-adm="suspend" data-id="${o.id}">Suspend</button>`}
@@ -2338,7 +2405,7 @@ function adminRender(){
   const main = $('#admin-main');
   if (adminTab === 'users'){
     main.innerHTML = `<h1>Members</h1>
-      <p class="lead">Every member's details. Search by name, username, phone, town or region. Admins can view and moderate, but cannot change usernames, phone numbers or passwords.</p>
+      <p class="lead">Every member's details. Search by name, username, phone, town or region. Admins can view and moderate members, but cannot edit their details, usernames, phone numbers or passwords.</p>
       <div class="search-box"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/></svg><input type="search" id="admin-search" value="${esc(adminQuery)}" placeholder="Search by name, username, phone, town or region" aria-label="Search members"></div>
       <div class="panel" style="padding:0;overflow:auto"><div id="admin-table"></div></div>`;
     renderAdminTable();
@@ -2406,18 +2473,6 @@ function adminRender(){
 async function adminAction(act, id){
   if (await adminExtra(act, id)) { await adminLoad(); adminRender(); return; }
   try {
-    if (act === 'edit'){
-      const o = A.profiles.find(x => x.id === id) || {};
-      modal('Edit profile details', `
-        <p class="hint" style="margin-bottom:10px">Admins can't change usernames, phone numbers or passwords.</p>
-        <div class="field"><label class="label" for="ad-name">Name</label><input type="text" id="ad-name" value="${esc(o.name || '')}"></div>
-        <div class="row"><div class="field"><label class="label" for="ad-age">Age</label><input type="number" id="ad-age" min="18" max="99" value="${o.age || 25}"></div>
-        <div class="field"><label class="label" for="ad-city">City</label><input type="text" id="ad-city" value="${esc(o.city || '')}"></div></div>
-        <div class="field"><label class="label" for="ad-bio">Bio</label><textarea id="ad-bio" rows="3">${esc(o.bio || '')}</textarea></div>
-        <div class="field"><label class="label" for="ad-int">Interests (comma separated)</label><input type="text" id="ad-int" value="${esc((o.interests || []).join(', '))}"></div>`,
-        [{label:'Save changes', cls:'primary', fn:() => adminSaveProfile(id)}, {label:'Cancel', fn:() => {}}]);
-      return;
-    }
     if (act === 'suspend'){
       const now = !A.susp.has(id);
       await db.collection('suspensions').doc(id).set({suspended: now});
@@ -2426,20 +2481,6 @@ async function adminAction(act, id){
     if (act === 'delete'){ await db.collection('profiles').doc(id).delete(); toast('Profile deleted'); }
     if (act === 'delconn'){ await db.collection('connections').doc(id).delete(); toast('Connection deleted'); }
     if (act === 'delmsg'){ await db.collection('messages').doc(id).delete(); toast('Message deleted'); }
-  } catch (e) { toast(friendly(e)); }
-  await adminLoad();
-  adminRender();
-}
-async function adminSaveProfile(id){
-  try {
-    await db.collection('profiles').doc(id).update({
-      name: $('#ad-name').value.trim() || 'Member',
-      age: Math.min(99, Math.max(18, +$('#ad-age').value || 18)),
-      city: $('#ad-city').value.trim(),
-      bio: $('#ad-bio').value.trim(),
-      interests: $('#ad-int').value.split(',').map(x => x.trim()).filter(Boolean).slice(0, 20)
-    });
-    toast('Profile updated');
   } catch (e) { toast(friendly(e)); }
   await adminLoad();
   adminRender();
@@ -3383,7 +3424,7 @@ function railAll(){ return PEOPLE.filter(p => rel[p.id] === 'connected'); }
 function railConversations(){
   let list = PEOPLE.filter(p => (rel[p.id] === 'connected' || rel[p.id] === 'blocked') && !isChatHidden(p.id)).sort((a, b) => (isPinned(b.id) - isPinned(a.id)) || (((lastMsg(b.id) || {}).at || 0) - ((lastMsg(a.id) || {}).at || 0)));
   if (railFilter === 'unread') list = list.filter(p => unread[p.id]);
-  if (railFilter === 'read') list = list.filter(p => !unread[p.id]);
+  if (railFilter === 'pinned') list = list.filter(p => isPinned(p.id));
   const q = railQuery.trim().toLowerCase();
   if (q) list = list.filter(p => p.name.toLowerCase().includes(q));
   return list;
@@ -3391,7 +3432,7 @@ function railConversations(){
 function renderRailList(){
   const el = $('#rail-list');
   if (!el) return;
-  const lfShow = notices.length && (railFilter === 'all' || (railFilter === 'unread' && lfUnread()) || (railFilter === 'read' && !lfUnread()))
+  const lfShow = notices.length && (railFilter === 'all' || (railFilter === 'unread' && lfUnread()))
     && (!railQuery.trim() || 'letsfind'.includes(railQuery.trim().toLowerCase()));
   const lfRail = lfShow ? `<div class="rail-conv ${lfUnread() ? 'unread' : ''}" role="button" tabindex="0" data-act="open" data-id="${LF_ID}">
       ${LF_AVATAR.replace(/__W/g, '36')}
@@ -3416,7 +3457,7 @@ function renderRail(){
   if (!rail || !me) return;
   const all = railAll();
   const unreadN = all.filter(p => unread[p.id]).length;
-  const readN = all.length - unreadN;
+  const pinnedN = all.filter(p => isPinned(p.id)).length;
   const tabBtn = (v, label, n) => `<button data-rail="${v}" class="${railFilter === v ? 'on' : ''}">${label} ${n}</button>`;
   const requests = Object.values(rel).filter(v => v === 'received').length;
   const matches = profileComplete() && hasLocation() ? PEOPLE.filter(p => filterPass(p) && !rel[p.id] && score(p) >= 50).length : 0;
@@ -3425,7 +3466,7 @@ function renderRail(){
     <div class="rail-card">
       <h3>Inbox</h3>
       <div class="search-box"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/></svg><input type="search" id="rail-search" value="${esc(railQuery)}" placeholder="Search messages" aria-label="Search messages"></div>
-      <div class="rail-tabs">${tabBtn('all', 'All', all.length)}${tabBtn('unread', 'Unread', unreadN)}${tabBtn('read', 'Read', readN)}</div>
+      <div class="rail-tabs">${tabBtn('all', 'All', all.length)}${tabBtn('unread', 'Unread', unreadN)}${tabBtn('pinned', 'Pinned', pinnedN)}</div>
       <div id="rail-list" style="margin-top:10px"></div>
     </div>
     <div class="rail-card">
@@ -3603,7 +3644,18 @@ document.addEventListener('click', e => {
     if (kind === 'delete') openDeleteModal(pmid, mine);
     return;
   }
-  if (popMenu && !e.target.closest('.msg-pop') && !e.target.closest('[data-act="msg-menu"]') && !e.target.closest('[data-act="chat-menu"]')) closeMsgPop();
+  if (popMenu && !e.target.closest('.msg-pop') && !e.target.closest('[data-act="msg-menu"]') && !e.target.closest('[data-act="chat-menu"]') && !e.target.closest('[data-act="msgs-menu"]')) closeMsgPop();
+  const mf = e.target.closest('[data-mfilter]');
+  if (mf){ msgFilter = mf.dataset.mfilter; render(); return; }
+  const mp = e.target.closest('[data-mpop]');
+  if (mp){
+    const k = mp.dataset.mpop;
+    closeMsgPop();
+    if (k === 'select'){ selMode = true; selSet = new Set(); render(); toast('Tap chats to select them'); }
+    if (k === 'readall') markAllRead();
+    if (k === 'settings') openChatSettings();
+    return;
+  }
   const cp = e.target.closest('[data-cpop]');
   if (cp){
     const k = cp.dataset.cpop, cuid = openThread;
@@ -3722,6 +3774,7 @@ document.addEventListener('click', e => {
   else if (act === 'voice-start') startVoice(openThread);
   else if (act === 'attach') openAttachMenu();
   else if (act === 'chat-menu') openChatMenu(a);
+  else if (act === 'msgs-menu') openMsgsMenu(a);
   else if (act === 'vp-toggle') toggleVoice(a.dataset.mid);
   else if (act === 'camera') $('#file-camera').click();
   else if (act === 'voice-cancel') stopVoice('cancel');
@@ -3821,6 +3874,7 @@ document.addEventListener('input', e => {
   if (el.id === 'm-city'){ me.city = el.value; return; }
   if (el.id === 'm-bio'){ me.bio = el.value; return; }
   if (el.id === 'admin-search'){ adminQuery = el.value; renderAdminTable(); return; }
+  if (el.id === 'msg-search'){ msgQuery = el.value; const cl = $('#conv-list'); if (cl) cl.innerHTML = convListHtml(); return; }
   if (el.id === 'rail-search'){ railQuery = el.value; renderRailList(); return; }
   if (el.id === 'blocks-search'){ blockQuery = el.value; renderBlocksTable(); return; }
   if (el.id === 'emoji-search'){ $('#emoji-grid').innerHTML = emojiButtons(el.value); return; }
