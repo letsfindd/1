@@ -837,7 +837,8 @@ function matchesName(p, q){ const t = (q || '').trim().toLowerCase(); return !t 
 function filterPass(p, needLookingFor = true){
   if (rel[p.id] === 'blocked' || rel[p.id] === 'declined') return false;
   if (filters.gender !== 'all' && p.gender !== filters.gender) return false;
-  if (needLookingFor && p.lookingFor !== 'everyone' && p.lookingFor !== me.gender) return false;
+  if (needLookingFor && me.lookingFor !== 'everyone' && me.lookingFor !== p.gender) return false;   // people I am looking for
+  if (needLookingFor && p.lookingFor !== 'everyone' && p.lookingFor !== me.gender) return false;   // and who are looking for someone like me
   if (p.age < filters.ageMin || p.age > filters.ageMax) return false;
   if (filters.maxKm < 500 && p.km != null && p.km > filters.maxKm) return false;
   if (filters.scope === 'nearby' && (p.km == null || p.km > NEARBY_KM)) return false;
