@@ -1150,11 +1150,12 @@ async function markRead(uid){
   updateBadges();
 }
 function openChat(uid){
-  if (uid === LF_ID){ tab = 'messages'; openThread = LF_ID; gq = ''; $('#gq').value = ''; render(); return; }
+  if (uid === LF_ID){ tab = 'messages'; openThread = LF_ID; gq = ''; $('#gq').value = ''; pushNav(); render(); return; }
   if (rel[uid] !== 'connected' && rel[uid] !== 'blocked') return;
   if (!person(uid)){ toast('This member’s profile is not available right now.'); return; }
   tab = 'messages'; openThread = uid;
   gq = ''; $('#gq').value = '';
+  pushNav();
   render();
   markRead(uid);
 }
@@ -2164,6 +2165,7 @@ function showLogin(message){
 function showApp(){
   showOnly('shell');
   render();
+  try { history.replaceState(navState(), ''); } catch (e) {}
 }
 
 /* ---------- Admin ---------- */
@@ -3514,6 +3516,28 @@ async function route(){
   return startMember();
 }
 
+/* ---------- Back button: return to the screen you just came from ---------- */
+function navState(){ return {lf: 1, tab, thread: openThread || null}; }
+function pushNav(){
+  const st = navState(), cur = history.state;
+  if (cur && cur.lf && cur.tab === st.tab && (cur.thread || null) === st.thread) return;
+  try { history.pushState(st, ''); } catch (e) {}
+}
+window.addEventListener('popstate', e => {
+  const st = e.state;
+  if (!st || !st.lf || !meUid || !me || $('#shell').hidden) return;
+  if (recState) stopVoice('cancel');
+  tab = st.tab || 'discover';
+  openThread = st.thread || null;
+  gq = ''; $('#gq').value = '';
+  replyDraft = null; selMode = false; selSet = new Set();
+  closeModal(); closeMsgPop();
+  $('#lightbox').hidden = true;
+  render();
+  window.scrollTo(0, 0);
+  if (openThread && openThread !== LF_ID) markRead(openThread);
+});
+
 /* ---------- Events ---------- */
 document.addEventListener('submit', e => {
   if (e.target.id === 'auth-form'){ e.preventDefault(); authSubmit(); return; }
@@ -3606,11 +3630,11 @@ document.addEventListener('click', e => {
 
   if (e.target.closest('#gclear')){ gq = ''; $('#gq').value = ''; render(); $('#gq').focus(); return; }
   const t = e.target.closest('#tabs button');
-  if (t){ tab = t.dataset.tab; openThread = null; gq = ''; $('#gq').value = ''; render(); window.scrollTo(0,0); return; }
+  if (t){ tab = t.dataset.tab; openThread = null; gq = ''; $('#gq').value = ''; pushNav(); render(); window.scrollTo(0,0); return; }
   const rf = e.target.closest('[data-rail]');
   if (rf){ railFilter = rf.dataset.rail; renderRail(); return; }
   const gt = e.target.closest('[data-goto]');
-  if (gt){ tab = gt.dataset.goto; openThread = null; gq = ''; $('#gq').value = ''; render(); window.scrollTo(0, 0); return; }
+  if (gt){ tab = gt.dataset.goto; openThread = null; gq = ''; $('#gq').value = ''; pushNav(); render(); window.scrollTo(0, 0); return; }
   const sc = e.target.closest('[data-scope]');
   if (sc){ filters.scope = sc.dataset.scope; render(); return; }
 
@@ -3625,10 +3649,14 @@ document.addEventListener('click', e => {
   else if (act === 'cancel') cancelRequest(id);
   else if (act === 'profile') showProfile(id);
   else if (act === 'msg' || act === 'open') openChat(id);
-  else if (act === 'back'){ if (recState) stopVoice('cancel'); openThread = null; render(); }
+  else if (act === 'back'){
+    if (recState) stopVoice('cancel');
+    if (history.state && history.state.lf && history.state.thread === openThread) history.back();
+    else { openThread = null; render(); }
+  }
   else if (act === 'opener') sendMessage(openThread, openers(person(openThread))[+a.dataset.i]);
   else if (act === 'unblock') unblockUser(id);
-  else if (act === 'goto-profile'){ tab = 'me'; render(); window.scrollTo(0,0); }
+  else if (act === 'goto-profile'){ tab = 'me'; pushNav(); render(); window.scrollTo(0,0); }
   else if (act === 'chg-user') openUsernameModal('');
   else if (act === 'chg-phone') openPhoneModal(me.phone ? me.phone.slice(4) : '');
   else if (act === 'signout') signOutMember();
