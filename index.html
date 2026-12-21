@@ -25,7 +25,7 @@
   --cream:#fdfaf3;--warm-gray:#f5f2eb;
   --text:#1a1a18;--text-mid:#4a4a42;--text-muted:#7a7a70;
   --border:rgba(0,0,0,0.08);
-  --shadow:0 4px 24px rgba(13,74,34,.10);--shadow-lg:0 12px 48px rgba(13,74,34,.15);
+  --shadow:0 4px 24px rgba(14,90,107,.10);--shadow-lg:0 12px 48px rgba(14,90,107,.15);
   --radius:16px;--radius-sm:10px;
   --font-display:'Playfair Display',serif;--font-body:'Outfit',sans-serif;
   color-scheme:light;
@@ -46,7 +46,7 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stro
 .wordmark span{color:#fff}
 
 /* Sign-in */
-.login{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:48px 20px;background:#083318;position:relative;overflow:hidden}
+.login{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:48px 20px;background:linear-gradient(160deg,#117384 0%,#0E5A6B 45%,#0a4552 100%);position:relative;overflow:hidden}
 .login::before{content:"";position:absolute;width:520px;height:520px;border-radius:50%;background:radial-gradient(circle,rgba(252,209,22,.14),rgba(252,209,22,0) 70%);top:-160px;right:-120px;pointer-events:none}
 .login-card{width:100%;max-width:400px;background:var(--cream);border-radius:20px;padding:36px 30px;box-shadow:var(--shadow-lg);position:relative;animation:fadeUp .5s ease both}
 .login-card .logo{margin-bottom:26px}
@@ -69,7 +69,7 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stro
 .hello{font-size:13px;color:rgba(255,255,255,.8)}
 .hello b{color:var(--gold);font-weight:600}
 
-nav.tabs{position:fixed;bottom:0;left:0;right:0;background:rgba(253,250,243,.96);backdrop-filter:blur(12px);border-top:1px solid var(--border);display:flex;justify-content:space-around;padding:6px 6px calc(6px + env(safe-area-inset-bottom,0px));z-index:20;box-shadow:0 -4px 20px rgba(13,74,34,.06)}
+nav.tabs{position:fixed;bottom:0;left:0;right:0;background:rgba(253,250,243,.96);backdrop-filter:blur(12px);border-top:1px solid var(--border);display:flex;justify-content:space-around;padding:6px 6px calc(6px + env(safe-area-inset-bottom,0px));z-index:20;box-shadow:0 -4px 20px rgba(14,90,107,.06)}
 nav.tabs button{background:none;border:0;color:var(--text-muted);cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:3px;padding:6px 10px;min-width:70px;position:relative;font-size:11.5px;font-weight:600;transition:color .2s}
 nav.tabs button:hover{color:var(--green)}
 nav.tabs button.on{color:var(--green)}
@@ -134,13 +134,13 @@ input[type=range]{width:100%;accent-color:var(--green)}
 .btn:focus-visible,.seg button:focus-visible,.chip:focus-visible,nav.tabs button:focus-visible{outline:2px solid var(--green);outline-offset:2px}
 
 .login-card .btn.primary{background:var(--green);border-color:var(--green);color:#fff}
-.login-card .btn.primary:hover{background:var(--green-light);border-color:var(--green-light);color:#fff;box-shadow:0 8px 24px rgba(13,74,34,.3)}
+.login-card .btn.primary:hover{background:var(--green-light);border-color:var(--green-light);color:#fff;box-shadow:0 8px 24px rgba(14,90,107,.3)}
 
 .chips{display:flex;flex-wrap:wrap;gap:8px}
 .chip{border:1.5px solid var(--border);background:#fff;border-radius:30px;padding:6px 14px;font-size:13px;font-weight:500;color:var(--text-mid);cursor:pointer;transition:all .2s}
 .chip:hover{border-color:var(--green);color:var(--green)}
 .chip.on{background:var(--green);border-color:var(--green);color:#fff}
-.empty{text-align:center;color:var(--text-muted);padding:48px 16px;border:1.5px dashed rgba(13,74,34,.2);border-radius:var(--radius);background:#fff;grid-column:1/-1;font-size:14px}
+.empty{text-align:center;color:var(--text-muted);padding:48px 16px;border:1.5px dashed rgba(14,90,107,.2);border-radius:var(--radius);background:#fff;grid-column:1/-1;font-size:14px}
 
 .meter{height:6px;background:var(--warm-gray);border-radius:10px;overflow:hidden;margin-top:8px}
 .meter i{display:block;height:100%;background:linear-gradient(90deg,var(--green),var(--green-light));border-radius:10px}
@@ -527,6 +527,13 @@ body.no-top .topbar{display:none}
 /* Close button for the chat settings pop-up */
 .modal-x{position:sticky;top:0;float:right;margin:-14px -12px 0 8px;width:34px;height:34px;border-radius:50%;border:0;background:var(--warm-gray);color:var(--text-mid);font-size:15px;cursor:pointer;z-index:2}
 .modal-x:hover{background:var(--green-pale);color:var(--green)}
+
+/* Messages from letsfind */
+.lf-av{background:var(--green);display:flex;align-items:center;justify-content:center}
+.lf-av .flag{height:16px}
+.lf-av .flag i{width:6px}
+.thread-head .who small.lf-sub{color:rgba(255,255,255,.7)}
+.lf-name{font-weight:600;font-size:15px;color:#fff}
 </style>
 </head>
 <body>
@@ -874,8 +881,7 @@ function timeLabel(at){
 }
 function lastMsg(id){ const l = msgs[id] || []; return l[l.length - 1]; }
 function matchBadge(p){
-  const v = p.verified ? '<span class="pmatch" style="background:var(--gold);color:var(--green)">✓ Verified</span>' : '';
-  return v + (profileComplete() ? `<span class="pmatch">${score(p)}% match</span>` : '');
+  return (profileComplete() ? `<span class="pmatch">${score(p)}% match</span>` : '');
 }
 function openers(p){
   const sh = shared(p);
@@ -906,7 +912,7 @@ function setBadge(sel, n){ const el = $(sel); el.hidden = !n; el.textContent = n
 function updateBadges(){
   setBadge('#n-matches', profileComplete() && hasLocation() ? PEOPLE.filter(p => filterPass(p) && !rel[p.id] && score(p) >= 50).length : 0);
   setBadge('#n-requests', Object.values(rel).filter(v => v === 'received').length);
-  setBadge('#n-messages', Object.keys(unread).filter(id => rel[id] === 'connected').length);
+  setBadge('#n-messages', Object.keys(unread).filter(id => rel[id] === 'connected').length + (lfUnread() ? 1 : 0));
 }
 function friendly(e){
   const code = (e && e.code) || '';
@@ -966,7 +972,7 @@ function toPerson(r){
   const km = (me.lat != null && r.lat != null) ? Math.round(haversine(me.lat, me.lng, r.lat, r.lng)) : null;
   return {
     id: r.user_id, name: r.name || 'Member', age: r.age || 25, gender: r.gender || 'woman',
-    lookingFor: r.looking_for || 'man', city: r.city || '', region: r.region || '', verified: !!r.verified, bio: r.bio || '',
+    lookingFor: r.looking_for || 'man', city: r.city || '', region: r.region || '', bio: r.bio || '',
     interests: r.interests || [], subs: r.subs || {}, traits: r.traits || {...DEFAULT_TRAITS}, km
   };
 }
@@ -1144,6 +1150,7 @@ async function markRead(uid){
   updateBadges();
 }
 function openChat(uid){
+  if (uid === LF_ID){ tab = 'messages'; openThread = LF_ID; gq = ''; $('#gq').value = ''; render(); return; }
   if (rel[uid] !== 'connected' && rel[uid] !== 'blocked') return;
   if (!person(uid)){ toast('This member’s profile is not available right now.'); return; }
   tab = 'messages'; openThread = uid;
@@ -1509,13 +1516,14 @@ function renderConnections(){
 
 /* ---------- Messages ---------- */
 function renderMessages(){
+  if (openThread === LF_ID) return renderLfThread();
   if (openThread && (rel[openThread] === 'connected' || rel[openThread] === 'blocked')) return renderThread(openThread);
   openThread = null;
   const conv = PEOPLE.filter(p => (rel[p.id] === 'connected' || rel[p.id] === 'blocked') && !isChatHidden(p.id))
     .sort((a,b) => (isPinned(b.id) - isPinned(a.id)) || (new Date((lastMsg(b.id) || {}).at || 0)) - (new Date((lastMsg(a.id) || {}).at || 0)));
   let body;
   if (!conv.length){
-    body = '<div class="empty">Messages appear here once you are connected with someone.</div>';
+    body = notices.length ? '' : '<div class="empty">Messages appear here once you are connected with someone.</div>';
   } else {
     body = conv.map(p => {
       const lm = lastMsg(p.id);
@@ -1534,7 +1542,7 @@ function renderMessages(){
       </div>`;
     }).join('');
   }
-  return `<h1>Messages</h1><p class="lead">Conversations with your connections.</p>${selMode ? selBarHtml() : ''}${renderNotices()}${body}`;
+  return `<h1>Messages</h1><p class="lead">Conversations with your connections.</p>${selMode ? selBarHtml() : ''}${selMode ? '' : lfRowHtml()}${body}`;
 }
 const EMOJI_LIST = [
   ["😀", "smile,happy,grin,face"],
@@ -2039,7 +2047,7 @@ function renderNow(){
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', !searching && b.dataset.tab === tab));
   $('#gclear').hidden = !searching;
   document.body.classList.toggle('no-top', tab !== 'discover');
-  document.body.classList.toggle('chat-mode', tab === 'messages' && !!openThread && !!rel[openThread]);
+  document.body.classList.toggle('chat-mode', tab === 'messages' && !!openThread && (!!rel[openThread] || openThread === LF_ID));
   $('#who').innerHTML = `Signed in as <b>@${esc(me.username)}</b><button type="button" class="logout-link" data-act="signout">Log out</button>`;
   $('#top-title').innerHTML = topTitle();
   updateBadges();
@@ -2250,7 +2258,6 @@ async function adminLoad(){
   });
   A.reports = reports.docs.map(d => ({id: d.id, ...d.data()}));
   A.notices = notes.docs.map(d => ({id: d.id, ...d.data()})).sort((x, y) => tsOf(y) - tsOf(x));
-  A.verifs = [];
 }
 function adminNameOf(uid){
   const p = A.profiles.find(x => x.id === uid);
@@ -2281,6 +2288,7 @@ function renderAdminTable(){
         <td>${statusTag(o.id)}</td>
         <td class="aact">
           <button class="btn quiet" data-adm="details" data-id="${o.id}">Details</button>
+          <button class="btn quiet" data-adm="msg-user" data-id="${o.id}">Message</button>
           <button class="btn quiet" data-adm="edit" data-id="${o.id}">Edit</button>
           ${A.susp.has(o.id)
             ? `<button class="btn quiet" data-adm="restore" data-id="${o.id}">Restore</button>`
@@ -2364,21 +2372,6 @@ function adminRender(){
         }).join('') || '<tr><td colspan="4" class="hint">No open reports.</td></tr>'}
         </tbody></table>
       </div>`;
-  } else if (adminTab === 'verify'){
-    main.innerHTML = `<h1>Verification</h1>
-      <p class="lead">Review ID photos submitted by members. Approving adds a verified badge to their profile. The photo is only visible to admins.</p>
-      <div class="panel" style="padding:0;overflow:auto">
-        <table class="atable"><thead><tr><th>Member</th><th>Submitted</th><th></th></tr></thead><tbody>
-        ${A.verifs.map(v => `<tr>
-          <td>${esc(adminNameOf(v.id))}</td>
-          <td>${esc(timeLabel(v.created_at && v.created_at.toDate ? v.created_at.toDate() : null))}</td>
-          <td class="aact">
-            <button class="btn quiet" data-adm="verify-view" data-id="${v.id}">View ID</button>
-            <button class="btn primary" data-adm="verify-approve" data-id="${v.id}">Approve</button>
-            <button class="btn danger" data-adm="verify-reject" data-id="${v.id}">Reject</button>
-          </td></tr>`).join('') || '<tr><td colspan="3" class="hint">No IDs waiting for review.</td></tr>'}
-        </tbody></table>
-      </div>`;
   } else if (adminTab === 'blocks'){
     main.innerHTML = `<h1>Blocks</h1>
       <p class="lead">Who has blocked whom. Search to find repeat problem accounts.</p>
@@ -2386,12 +2379,15 @@ function adminRender(){
       <div class="panel" style="padding:0;overflow:auto"><div id="blocks-table"></div></div>`;
     renderBlocksTable();
   } else {
-    main.innerHTML = `<h1>Notifications</h1>
-      <p class="lead">Send a message to every user. It appears in their Messages tab.</p>
+    const opts = [...A.profiles].sort((x, y) => String(x.name || '').localeCompare(String(y.name || '')))
+      .map(o => `<option value="${o.id}">${esc(o.name || 'Member')} (@${esc((A.accounts[o.id] || {}).username || '')})</option>`).join('');
+    main.innerHTML = `<h1>Messages from letsfind</h1>
+      <p class="lead">Send a message to everyone or to one member. Members receive it in their Messages tab, from "letsfind".</p>
       <div class="panel">
-        <div class="field"><label class="label" for="all-title">Title</label><input type="text" id="all-title" maxlength="80"></div>
+        <div class="field"><label class="label" for="all-to">Send to</label><select id="all-to"><option value="all">All users</option>${opts}</select></div>
+        <div class="field"><label class="label" for="all-title">Title (optional)</label><input type="text" id="all-title" maxlength="80"></div>
         <div class="field"><label class="label" for="all-msg">Message</label><textarea id="all-msg" rows="3" maxlength="500"></textarea></div>
-        <button class="btn primary" data-adm="send-all" type="button">Send to all users</button>
+        <button class="btn primary" data-adm="send-all" type="button">Send message</button>
       </div>
       <div class="panel" style="padding:0;overflow:auto">
         <table class="atable"><thead><tr><th>When</th><th>To</th><th>Title</th><th>Message</th><th></th></tr></thead><tbody>
@@ -2506,6 +2502,39 @@ async function deactivateAccount(){
   showLogin('Your account was deactivated. Sign in within 7 days to reactivate it.');
 }
 let notices = [];
+const LF_ID = '__letsfind';
+function lfSeen(){ try { return Number(localStorage.getItem('lf_notice_seen_' + meUid) || 0); } catch (e) { return 0; } }
+function lfUnread(){ return notices.some(n => tsOf(n) > lfSeen()); }
+function lfMarkSeen(){ try { localStorage.setItem('lf_notice_seen_' + meUid, String(Math.max(0, ...notices.map(tsOf)))); } catch (e) {} }
+const LF_AVATAR = '<div class="avatar lf-av" style="width:__Wpx;height:__Wpx"><span class="flag"><i class="r"></i><i class="g"></i><i class="b"></i></span></div>';
+function lfPreview(){
+  const n = notices[0];
+  return n ? ((n.title ? n.title + ': ' : '') + (n.message || '')) : '';
+}
+function lfRowHtml(){
+  if (!notices.length) return '';
+  const un = lfUnread();
+  return `<div class="conv ${un ? 'unread' : ''}" role="button" tabindex="0" data-act="open" data-id="${LF_ID}">
+    ${LF_AVATAR.replace(/__W/g, '46')}
+    <div class="conv-main">
+      <div class="conv-top"><span style="color:inherit;font-weight:600;font-size:14.5px">letsfind</span><span>${timeLabel(tsOf(notices[0]))}</span></div>
+      <div class="conv-prev">${esc(lfPreview())}</div>
+    </div>${un ? '<span class="udot" aria-label="Unread"></span>' : ''}
+  </div>`;
+}
+function renderLfThread(){
+  lfMarkSeen();
+  const bubbles = [...notices].reverse().map(n => `<div class="msg-wrap them">
+      <div class="bubble them" style="-webkit-user-select:text;user-select:text">${n.title ? `<b>${esc(n.title)}</b><br>` : ''}${esc(n.message || '')}</div>
+      <div class="meta">${esc(timeFull(tsOf(n)))}</div></div>`).join('');
+  return `<div class="thread-head">
+      <button class="btn quiet" data-act="back">Back</button>
+      ${LF_AVATAR.replace(/__W/g, '38')}
+      <div class="who"><div class="lf-name">letsfind</div><small class="lf-sub">Official messages</small></div>
+    </div>
+    <div class="thread" id="thread" style="${chatStyle()}">${bubbles || '<div class="thread-empty">No messages yet.</div>'}</div>
+    <div class="blocked-note">You can't reply to messages from letsfind.</div>`;
+}
 async function loadNotices(){
   const [a, b] = await Promise.all([
     db.collection('notices').where('to', '==', 'all').get(),
@@ -2613,7 +2642,23 @@ function openDetails(id){
   </table>`, [{label:'Close', fn:() => {}}]);
 }
 
+function openAdminMsgModal(uid){
+  modal('Message ' + adminNameOf(uid), `<p class="hint" style="margin-bottom:10px">They will receive this in their Messages tab, from letsfind.</p>
+    <div class="field"><label class="label" for="am-title">Title (optional)</label><input type="text" id="am-title" maxlength="80"></div>
+    <div class="field"><label class="label" for="am-msg">Message</label><textarea id="am-msg" rows="4" maxlength="500"></textarea></div>`,
+    [{label:'Send message', cls:'primary', fn:() => sendAdminMsg(uid)}, {label:'Cancel', fn:() => {}}]);
+}
+async function sendAdminMsg(uid){
+  const message = $('#am-msg').value.trim();
+  if (!message){ toast('Write a message first'); openAdminMsgModal(uid); return; }
+  try {
+    await db.collection('notices').add({to: uid, kind: 'notice', title: $('#am-title').value.trim(), message, created_at: serverTime()});
+    toast('Message sent to ' + adminNameOf(uid));
+  } catch (e) { toast(friendly(e)); }
+  await adminLoad(); adminRender();
+}
 async function adminExtra(act, id){
+  if (act === 'msg-user'){ openAdminMsgModal(id); return true; }
   if (act === 'details'){ openDetails(id); return true; }
   if (act === 'suspend'){ openSuspendModal(id); return true; }
   if (act === 'warn'){ openWarnModal(id); return true; }
@@ -2634,33 +2679,15 @@ async function adminExtra(act, id){
     toast('Account permanently deleted'); return true;
   }
   if (act === 'send-all'){
+    const to = $('#all-to') ? $('#all-to').value : 'all';
     const title = $('#all-title').value.trim();
     const message = $('#all-msg').value.trim();
-    if (!title || !message){ toast('Add a title and a message'); return true; }
-    await db.collection('notices').add({to: 'all', kind: 'notice', title, message, created_at: serverTime()});
+    if (!message){ toast('Write a message first'); return true; }
+    await db.collection('notices').add({to, kind: 'notice', title, message, created_at: serverTime()});
     $('#all-title').value = ''; $('#all-msg').value = '';
-    toast('Notification sent to all users'); return true;
+    toast(to === 'all' ? 'Message sent to all users' : 'Message sent to ' + adminNameOf(to)); return true;
   }
   if (act === 'delnotice'){ await db.collection('notices').doc(id).delete(); toast('Notification deleted'); return true; }
-  if (act === 'verify-view'){
-    const v = A.verifs.find(x => x.id === id);
-    const url = await storage.ref(v.path).getDownloadURL();
-    window.open(url, '_blank', 'noopener');
-    return true;
-  }
-  if (act === 'verify-approve'){
-    const batch = db.batch();
-    batch.update(db.collection('verifications').doc(id), {status: 'approved'});
-    batch.update(db.collection('profiles').doc(id), {verified: true});
-    await batch.commit();
-    toast('Member verified');
-    return true;
-  }
-  if (act === 'verify-reject'){
-    await db.collection('verifications').doc(id).update({status: 'rejected'});
-    toast('Verification rejected');
-    return true;
-  }
   return false;
 }
 function statusTag(id){
@@ -2676,21 +2703,6 @@ function statusTag(id){
 function deactivatedOverWeek(id){
   const acc = A.accounts[id] || {};
   return !!(acc.deactivated_at && acc.deactivated_at.toDate && (Date.now() - acc.deactivated_at.toDate().getTime()) > 7 * DAY);
-}
-
-/* ---------- ID verification and notifications ---------- */
-async function submitVerification(){
-  const file = $('#verify-file') && $('#verify-file').files[0];
-  if (!file){ toast('Choose a photo of your ID first'); return; }
-  if (!file.type.startsWith('image/') || file.size > 5 * 1024 * 1024){ toast('Use a picture under 5 MB'); return; }
-  try {
-    const path = `verification/${meUid}/id.jpg`;
-    await storage.ref(path).put(file, {contentType: file.type});
-    await db.collection('verifications').doc(meUid).set({status: 'pending', path, created_at: serverTime()});
-    me.verifyStatus = 'pending';
-    render();
-    toast('Submitted for review');
-  } catch (e) { toast(friendly(e)); }
 }
 
 /* ---------- Presence: online and last active ---------- */
@@ -3009,6 +3021,7 @@ document.addEventListener('pointerdown', e => {
   const row = e.target.closest('.conv[data-id], .rail-conv[data-id]');
   if (!row) return;
   const uid = row.dataset.id;
+  if (uid === LF_ID) return;
   lpStart = {x: e.clientX, y: e.clientY};
   clearTimeout(lpTimer);
   lpTimer = setTimeout(() => {
@@ -3337,7 +3350,14 @@ function railConversations(){
 function renderRailList(){
   const el = $('#rail-list');
   if (!el) return;
-  el.innerHTML = railConversations().map(p => {
+  const lfShow = notices.length && (railFilter === 'all' || (railFilter === 'unread' && lfUnread()) || (railFilter === 'read' && !lfUnread()))
+    && (!railQuery.trim() || 'letsfind'.includes(railQuery.trim().toLowerCase()));
+  const lfRail = lfShow ? `<div class="rail-conv ${lfUnread() ? 'unread' : ''}" role="button" tabindex="0" data-act="open" data-id="${LF_ID}">
+      ${LF_AVATAR.replace(/__W/g, '36')}
+      <div class="t"><div class="n">letsfind</div><div class="p">${esc(lfPreview())}</div></div>
+      <small>${esc(timeLabel(tsOf(notices[0])))}</small>${lfUnread() ? '<span class="udot" aria-label="Unread"></span>' : ''}
+    </div>` : '';
+  el.innerHTML = lfRail + railConversations().map(p => {
     const lm = lastMsg(p.id);
     const isUnread = !!unread[p.id];
     const n = unreadCountOf(p.id);
@@ -3348,7 +3368,7 @@ function renderRailList(){
       <small>${esc(timeLabel(lm && lm.at))}</small>${isUnread ? '<span class="udot" aria-label="Unread"></span>' : ''}
       <button type="button" class="pin-btn" data-act="pin" data-id="${p.id}">${isPinned(p.id) ? 'Unpin' : 'Pin'}</button>
     </div>`;
-  }).join('') || '<div class="hint" style="padding:10px 8px">No conversations here yet.</div>';
+  }).join('') || (lfRail ? '' : '<div class="hint" style="padding:10px 8px">No conversations here yet.</div>');
 }
 function renderRail(){
   const rail = $('#rail');
@@ -3609,7 +3629,6 @@ document.addEventListener('click', e => {
     Object.assign(filters, {scope:'all', gender:'all', ageMin:18, ageMax:45, maxKm:500, name:'', interest:'', region:'', town:'', sort:'nearest'});
     render();
   }
-  else if (act === 'submit-verify') submitVerification();
   else if (act === 'save') saveMe();
 });
 
