@@ -446,6 +446,18 @@ nav.tabs button{min-width:58px;font-size:11px;padding:6px 4px}
 .fwd-list{max-height:50vh;overflow:auto}
 .msg-wrap.flash .bubble{box-shadow:0 0 0 3px var(--gold);transition:box-shadow .3s}
 .quote{cursor:pointer}
+/* Chat fills the space: no boxed frame around the conversation */
+.thread-head{background:transparent;border:0;border-radius:0;padding:6px 2px}
+.thread{background:transparent;border:0;border-radius:0;padding:8px 2px;min-height:40vh;max-height:calc(100vh - 300px);overflow-y:auto}
+.blocked-banner{margin-top:4px}
+.wa-row{margin-top:6px;padding-bottom:4px}
+.emoji-panel{margin-top:6px}
+/* Phones: no greeting in the top bar */
+@media (max-width:639px){
+  .top-title{display:none}
+  .thread-head{padding:4px 0}
+  .thread-tools{border-top:0;padding-top:4px}
+}
 </style>
 </head>
 <body>
