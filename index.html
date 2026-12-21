@@ -165,11 +165,11 @@ nav.tabs button{min-width:58px;font-size:11px;padding:6px 4px}
 /* Name search bar in the top bar */
 .gsearch-wrap{background:var(--green);padding:0 24px 16px}
 .gsearch{max-width:1100px;margin:0 auto;position:relative}
-.gsearch input{width:100%;padding:11px 44px 11px 42px;border-radius:30px;border:0;background:rgba(255,255,255,.14);color:#fff;font-size:14px;outline:none;transition:background .2s,color .2s}
-.gsearch input::placeholder{color:rgba(255,255,255,.65)}
-.gsearch input:focus{background:#fff;color:var(--text)}
+.gsearch input{width:100%;padding:11px 44px 11px 42px;border-radius:30px;border:0;background:#fff;color:var(--text);font-size:14px;outline:none;transition:box-shadow .2s}
+.gsearch input::placeholder{color:var(--text-muted)}
+.gsearch input:focus{box-shadow:0 0 0 3px rgba(252,209,22,.6)}
 .gsearch input:focus::placeholder{color:var(--text-muted)}
-.gsearch>svg{position:absolute;left:15px;top:50%;transform:translateY(-50%);width:18px;height:18px;color:rgba(255,255,255,.75);pointer-events:none}
+.gsearch>svg{position:absolute;left:15px;top:50%;transform:translateY(-50%);width:18px;height:18px;color:var(--text-muted);pointer-events:none}
 .gsearch input:focus ~ svg{color:var(--green)}
 .gsearch-clear{position:absolute;right:8px;top:50%;transform:translateY(-50%);background:none;border:0;color:var(--text-muted);font-size:13px;font-weight:600;cursor:pointer;padding:6px 10px;border-radius:20px}
 .gsearch-clear:hover{background:var(--warm-gray);color:var(--green)}
@@ -444,6 +444,8 @@ nav.tabs button{min-width:58px;font-size:11px;padding:6px 4px}
 .fwd-check{width:24px;height:24px;border-radius:50%;border:1.5px solid var(--border);display:flex;align-items:center;justify-content:center;font-size:13px;color:#fff;flex:none}
 .fwd-row.on .fwd-check{background:var(--green);border-color:var(--green)}
 .fwd-list{max-height:50vh;overflow:auto}
+.msg-wrap.flash .bubble{box-shadow:0 0 0 3px var(--gold);transition:box-shadow .3s}
+.quote{cursor:pointer}
 </style>
 </head>
 <body>
@@ -1019,8 +1021,15 @@ function sendMessage(uid, text){
       toast(friendly(e));
     });
 }
+function replyLabel(m){
+  if (m.audio) return 'Voice message' + (m.secs ? ' (' + fmtSecs(m.secs) + ')' : '');
+  if (m.image) return 'Photo';
+  if (m.file) return '📄 ' + (m.fileName || 'Document');
+  return m.text || '';
+}
 function startReply(mid, text, from){
-  replyDraft = {id: mid, text, from};
+  const m = findMessage(mid);
+  replyDraft = {id: mid, text: m ? replyLabel(m) : text, from};
   render();
   const i = $('#msg-in'); i && i.focus();
 }
@@ -1843,8 +1852,8 @@ function renderThread(uid){
   const bubbles = list.map(m => {
     const mine = m.from === 'me';
     const tick = mine ? (m.pending ? '<span class="tick">○</span>' : (m.read ? '<span class="tick read">✓✓</span>' : '<span class="tick">✓</span>')) : '';
-    return `<div class="msg-wrap ${mine ? 'me' : 'them'}">
-      ${m.replyTo ? `<div class="quote"><b>${m.replyTo.from === 'me' ? 'You' : esc(first(p))}</b>${esc(m.replyTo.text)}</div>` : ''}
+    return `<div class="msg-wrap ${mine ? 'me' : 'them'}" id="msg-${esc(m.id)}">
+      ${m.replyTo ? `<div class="quote" data-jump="${esc(m.replyTo.id || '')}" title="Go to replied message"><b>${m.replyTo.from === 'me' ? 'You' : esc(first(p))}</b>${esc(m.replyTo.text || 'Message')}</div>` : ''}
       ${m.forwarded ? '<div class="fwd-label">↪ Forwarded</div>' : ''}
       <div class="bubble ${mine ? 'me' : 'them'}" data-mid="${esc(m.id)}" data-text="${esc(previewText(m))}">${m.image ? `<img class="msg-img" src="${m.image}" alt="Photo" onerror="this.classList.add('broken')"><span class="media-broken">📷 Photo could not be shown</span>` : ''}${m.file ? `<a class="doc-card" href="${m.file}" download="${esc(m.fileName || 'document')}"><span class="doc-ico">📄</span><span class="doc-name">${esc(m.fileName || 'Document')}</span></a>` : ''}${m.audio ? voiceHtml(m) : ''}${m.text ? esc(m.text) : ''}${!m.text && !m.image && !m.file && !m.audio ? '<span class="media-empty">Message could not be loaded</span>' : ''}</div>
       <div class="meta">${esc(timeFull(m.at))} ${tick}</div>
@@ -2858,6 +2867,15 @@ function openMsgPop(btn, mid, mine){
   popMenu = el;
 }
 
+/* ---------- Jump to a replied message ---------- */
+function jumpToMessage(mid){
+  const el = mid ? document.getElementById('msg-' + mid) : null;
+  if (!el){ toast('The original message is not in this chat any more'); return; }
+  el.scrollIntoView({behavior: 'smooth', block: 'center'});
+  el.classList.add('flash');
+  setTimeout(() => el.classList.remove('flash'), 1600);
+}
+
 /* ---------- Message options: reply, forward, delete ---------- */
 function findMessage(mid){ return Object.values(msgs).flat().find(x => x.id === mid); }
 let fwdSel = new Set(), fwdMid = null;
@@ -3176,6 +3194,8 @@ document.addEventListener('submit', e => {
 });
 
 document.addEventListener('click', e => {
+  const jq = e.target.closest('[data-jump]');
+  if (jq){ jumpToMessage(jq.dataset.jump); return; }
   const pop = e.target.closest('[data-pop]');
   if (pop){
     const pmid = pop.dataset.mid, kind = pop.dataset.pop, mine = pop.dataset.mine === '1';
