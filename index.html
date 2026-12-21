@@ -606,6 +606,16 @@ nav.tabs button:active{background:var(--green-pale);border-radius:12px}
   .top-title b{display:block;font-size:13.5px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .top-title .ak{display:none}
 }
+
+/* ===== Bio: plain text with a pencil, no box ===== */
+.bio-row{display:flex;align-items:flex-start;gap:8px}
+.bio-text{flex:1;min-width:0;margin:0;color:var(--text);font-size:15px;line-height:1.6;white-space:pre-wrap;word-wrap:break-word}
+.bio-text.empty{color:var(--text-muted)}
+.bio-edit{flex:none;background:none;border:0;color:var(--green);width:34px;height:34px;border-radius:50%;display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0}
+.bio-edit:hover,.bio-edit:active{background:var(--green-pale)}
+/* ===== Deleted message ===== */
+.bubble.deleted{background:transparent !important;border:1px dashed rgba(120,120,120,.45) !important;color:var(--text-muted) !important;font-size:13.5px}
+.bubble.deleted svg{vertical-align:-2px}
 </style>
 </head>
 <body>
@@ -829,7 +839,9 @@ const TRAITS = {social:'Social energy', openness:'Openness to new experiences', 
 const TKEYS = Object.keys(TRAITS);
 const DEFAULT_TRAITS = {social:50, openness:50, adventure:50, calm:50};
 const NEARBY_KM = 30;
-const USERNAME_RE = /^[a-z0-9_.]{3,20}$/;
+const USERNAME_RE = /^[A-Za-z0-9_.]{3,20}$/;
+const USERNAME_RULE = 'Use 3 to 20 letters, numbers, dots or underscores, with at least two digits (for example kofi24).';
+const hasTwoDigits = u => (String(u).match(/\d/g) || []).length >= 2;
 const SUB_OPTIONS = {
   Music: ['Afrobeats','Afropop','Highlife','Hip-hop','Drill','Gospel','R&B','Soul','Amapiano','Dancehall','Reggae','Jazz','Blues','Pop','Rock','Indie','Electronic','Classical','Country','Latin','K-pop'],
   Movies: ['Action','Adventure','Comedy','Romance','Horror','Thriller','Mystery','Crime','Drama','Sci-fi','Fantasy','Superhero','Animation','Musical','Family','Documentary','Biography','War','Western','Nollywood','Bollywood'],
@@ -860,7 +872,7 @@ let adminTab = 'users';
 let A = {profiles:[], susp:new Set(), conns:[], msgs:[]};
 
 /* ---------- Text and matching helpers ---------- */
-const normUser = raw => String(raw).trim().toLowerCase().replace(/^@/, '');
+const normUser = raw => String(raw).trim().replace(/^@/, '');   // case is kept: Adam and adam are different on sign-in
 function normPhone(raw){
   let d = String(raw).replace(/[\s\-()]/g, '');
   if (d.startsWith('+')) d = d.slice(1);
@@ -1101,9 +1113,7 @@ async function loadMessages(){
   list.forEach(r => {
     const other = r.sender_id === meUid ? r.recipient_id : r.sender_id;
     const from = r.sender_id === meUid ? 'me' : 'them';
-    (msgs[other] = msgs[other] || []).push({id: r.id, from, text: r.text || '', at: tsOf(r), read: !!r.is_read,
-      replyTo: r.reply_to || null, audio: r.audio || null, secs: r.audio_secs || 0, forwarded: !!r.forwarded,
-      image: r.image || null, file: r.file || null, fileName: r.file_name || '', fileType: r.file_type || ''});
+    (msgs[other] = msgs[other] || []).push(rowToMsg(r, from));
     if (from === 'them' && !r.is_read) unread[other] = true;
   });
 }
@@ -1291,7 +1301,7 @@ function setAuthMode(mode){
   authMode = mode;
   const up = mode === 'signup';
   $('#auth-title').textContent = up ? 'Create account' : 'Sign in';
-  $('#auth-lead').textContent = up ? 'Choose a username and password, then add your Ghana phone number.' : 'Enter your username and password to continue.';
+  $('#auth-lead').textContent = up ? 'Choose a username (with at least two digits) and password, then add your Ghana phone number.' : 'Enter your username and password to continue.';
   $('#auth-btn').textContent = up ? 'Create account' : 'Sign in';
   $('#auth-pass').autocomplete = up ? 'new-password' : 'current-password';
   $('#phone-step').hidden = !up;
@@ -1303,7 +1313,8 @@ async function authSubmit(){
   const pw = $('#auth-pass').value;
   const err = $('#auth-err');
   err.textContent = '';
-  if (!USERNAME_RE.test(u)){ err.textContent = 'Use 3 to 20 letters, numbers, dots or underscores.'; return; }
+  if (!USERNAME_RE.test(u)){ err.textContent = authMode === 'signup' ? USERNAME_RULE : 'Incorrect username or password.'; return; }
+  if (authMode === 'signup' && !hasTwoDigits(u)){ err.textContent = USERNAME_RULE; return; }
   if (!pw){ err.textContent = 'Enter your password.'; return; }
   const btn = $('#auth-btn'); btn.disabled = true; btn.textContent = 'Please wait…';
   try {
@@ -1311,7 +1322,7 @@ async function authSubmit(){
       if (pw.length < 8){ err.textContent = 'Password must be at least 8 characters.'; return; }
       const ph = normPhone($('#auth-phone').value);
       if (!ph){ err.textContent = 'Enter a valid Ghana number, for example 024 123 4567.'; return; }
-      if (await usernameTaken(u)){ err.textContent = 'That username is already taken.'; return; }
+      if (await usernameTaken(u) || (u !== u.toLowerCase() && await usernameTaken(u.toLowerCase()))){ err.textContent = 'That username is already taken.'; return; }
       // Check the number before any account is created
       try { if ((await db.collection('phones').doc(ph).get()).exists){ err.textContent = PHONE_USED_MSG; return; } }
       catch (_) { /* rules may block reads before sign-in; the transaction below still enforces it */ }
@@ -1326,6 +1337,7 @@ async function authSubmit(){
           const uSnap = await tx.get(uRef);
           const phSnap = await tx.get(phRef);
           if (uSnap.exists) throw new Error('That username is already taken.');
+          if (u !== u.toLowerCase() && (await tx.get(db.collection('usernames').doc(u.toLowerCase()))).exists) throw new Error('That username is already taken.');
           if (phSnap.exists) throw new Error(PHONE_USED_MSG);
           // Then all writes
           tx.set(uRef, {uid, email});
@@ -1367,13 +1379,13 @@ async function signOutMember(){
 /* ---------- Account changes ---------- */
 function openUsernameModal(value){
   modal('Change username', `<p>Choose a new username. You will use it to sign in next time.</p>
-    <div class="prefix" style="margin-top:12px"><span>@</span><input id="un-new" type="text" maxlength="20" autocapitalize="none" spellcheck="false" placeholder="new.username" value="${esc(value || '')}"></div>`,
+    <div class="prefix" style="margin-top:12px"><span>@</span><input id="un-new" type="text" maxlength="20" autocapitalize="none" spellcheck="false" placeholder="new.user24" value="${esc(value || '')}"></div>`,
     [{label:'Save username', cls:'primary', fn:saveUsernameFromModal}, {label:'Cancel', fn:() => {}}]);
 }
 function saveUsernameFromModal(){
   const v = $('#un-new').value;
   const u = normUser(v);
-  if (!USERNAME_RE.test(u)){ toast('Use 3 to 20 letters, numbers, dots or underscores.'); openUsernameModal(v); return; }
+  if (!USERNAME_RE.test(u) || !hasTwoDigits(u)){ toast(USERNAME_RULE); openUsernameModal(v); return; }
   if (u === me.username){ toast('That is already your username.'); return; }
   run(async () => {
     const oldRef = db.collection('usernames').doc(me.username);
@@ -1383,6 +1395,7 @@ function saveUsernameFromModal(){
     if (!email) throw new Error('Could not find your sign-in details. Contact the administrator.');
     await db.runTransaction(async tx => {
       if ((await tx.get(newRef)).exists) throw new Error('That username is already taken.');
+      if (u !== u.toLowerCase() && u.toLowerCase() !== me.username && (await tx.get(db.collection('usernames').doc(u.toLowerCase()))).exists) throw new Error('That username is already taken.');
       tx.set(newRef, {uid: meUid, email});
       tx.delete(oldRef);
       tx.update(db.collection('accounts').doc(meUid), {username: u});
@@ -2076,6 +2089,10 @@ function renderThread(uid){
   const blockedByMe = blocked && rowsByUid[uid] && rowsByUid[uid].blockedBy === meUid;
   const bubbles = list.map(m => {
     const mine = m.from === 'me';
+    if (m.deleted) return `<div class="msg-wrap ${mine ? 'me' : 'them'}" id="msg-${esc(m.id)}">
+      <div class="bubble ${mine ? 'me' : 'them'} deleted"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m5.6 5.6 12.8 12.8"/></svg> <i>${mine ? 'You deleted this message' : 'Message deleted'}</i></div>
+      <div class="meta">${esc(timeFull(m.at))}</div>
+    </div>`;
     const tick = mine ? (m.pending ? '<span class="tick">○</span>' : (m.read ? '<span class="tick read">✓✓</span>' : '<span class="tick">✓</span>')) : '';
     return `<div class="msg-wrap ${mine ? 'me' : 'them'}" id="msg-${esc(m.id)}">
       ${m.replyTo ? `<div class="quote" data-jump="${esc(m.replyTo.id || '')}" title="Go to replied message"><b>${m.replyTo.from === 'me' ? 'You' : esc(first(p))}</b>${esc(m.replyTo.text || 'Message')}</div>` : ''}
@@ -2134,7 +2151,10 @@ function renderMe(){
         <select id="m-region"><option value="">Choose a region</option>${GH_REGIONS.map(r => `<option value="${r}" ${me.region===r?'selected':''}>${r}</option>`).join('')}</select></div>
       <div class="field"><label class="label" for="m-city">Town / city</label><input type="text" id="m-city" value="${esc(me.city)}" placeholder="e.g. Madina"></div>
     </div>
-    <div class="field"><label class="label" for="m-bio">Bio (used to find common ground)</label><textarea id="m-bio" rows="3">${esc(me.bio)}</textarea></div>
+    <div class="field"><span class="label">Bio (used to find common ground)</span>
+      <div class="bio-row"><p class="bio-text ${me.bio.trim() ? '' : 'empty'}">${me.bio.trim() ? esc(me.bio) : 'Tell people a little about yourself.'}</p>
+        <button type="button" class="bio-edit" data-act="edit-bio" aria-label="Edit bio"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button></div>
+      <input type="hidden" id="m-bio" value="${esc(me.bio)}"></div>
     <div class="field"><span class="label">Interests</span>
       <div class="chips">${ALL_INTERESTS.map(i => `<button class="chip ${me.interests.some(x => sameWord(x, i)) ? 'on' : ''}" data-act="int" data-v="${i}">${i}</button>`).join('')}${customInterests().map(x => `<span class="chip on">${esc(x)}<button class="x" data-act="rm-int" data-v="${esc(x)}" aria-label="Remove ${esc(x)}">×</button></span>`).join('')}</div>
       <form class="int-add" id="int-form" autocomplete="off">
@@ -2197,11 +2217,17 @@ function dataSignature(){
     Object.keys(rel).sort().map(k => k + rel[k]),
     PEOPLE.map(p => p.id).join(','),
     Object.keys(unread).sort(),
-    Object.keys(msgs).sort().map(k => [k, msgs[k].filter(m => m.read).length]),
+    Object.keys(msgs).sort().map(k => [k, msgs[k].filter(m => m.read).length, msgs[k].filter(m => m.deleted).length]),
     notices.length
   ]);
 }
 let msgUnsubs = [], lastSent = [], lastRecv = [];
+function rowToMsg(r, from){
+  if (r.deleted) return {id: r.id, from, text: '', at: tsOf(r), read: !!r.is_read, replyTo: null, audio: null, secs: 0, forwarded: false, image: null, file: null, fileName: '', fileType: '', deleted: true};
+  return {id: r.id, from, text: r.text || '', at: tsOf(r), read: !!r.is_read,
+      replyTo: r.reply_to || null, audio: r.audio || null, secs: r.audio_secs || 0, forwarded: !!r.forwarded,
+      image: r.image || null, file: r.file || null, fileName: r.file_name || '', fileType: r.file_type || ''};
+}
 function buildMessages(){
   const seen = new Map();
   [...lastSent, ...lastRecv].forEach(d => seen.set(d.id, d));
@@ -2212,9 +2238,7 @@ function buildMessages(){
     const other = r.sender_id === meUid ? r.recipient_id : r.sender_id;
     const from = r.sender_id === meUid ? 'me' : 'them';
     if (tsOf(r) <= chatDeletedAt(other)) return;
-    (msgs[other] = msgs[other] || []).push({id: r.id, from, text: r.text || '', at: tsOf(r), read: !!r.is_read,
-      replyTo: r.reply_to || null, audio: r.audio || null, secs: r.audio_secs || 0, forwarded: !!r.forwarded,
-      image: r.image || null, file: r.file || null, fileName: r.file_name || '', fileType: r.file_type || ''});
+    (msgs[other] = msgs[other] || []).push(rowToMsg(r, from));
     if (from === 'them' && !r.is_read) unread[other] = true;
   });
 }
@@ -2915,6 +2939,7 @@ const ICON_SEND = '<svg viewBox="0 0 24 24"><path d="M3 11.5 21 3l-5.5 18-3.5-7.
 
 function previewText(m){
   if (!m) return '';
+  if (m.deleted) return m.from === 'me' ? 'You deleted this message' : 'Message deleted';
   if (m.text) return m.text;
   if (m.audio) return 'Voice message';
   if (m.image) return '📷 Photo';
@@ -3365,16 +3390,27 @@ function removeLocalMessage(mid){
 async function deleteMessage(mid, everyone){
   if (mid.startsWith('tmp-')){ removeLocalMessage(mid); return; }
   if (everyone){
-    try { await db.collection('messages').doc(mid).delete(); }
-    catch (e) { toast(friendly(e)); return; }
-    toast('Message deleted for everyone');
+    const F = firebase.firestore.FieldValue;
+    try {
+      // Keep a "Message deleted" placeholder for the other person; the content itself is wiped
+      await db.collection('messages').doc(mid).update({deleted: true, deleted_at: serverTime(), text: '', audio: F.delete(), audio_secs: F.delete(), image: F.delete(), file: F.delete(), file_name: F.delete(), file_type: F.delete(), reply_to: F.delete()});
+      Object.keys(msgs).forEach(k => msgs[k].forEach(m => { if (m.id === mid){ m.deleted = true; m.text = ''; m.audio = null; m.image = null; m.file = null; m.replyTo = null; } }));
+      toast('Message deleted for everyone');
+      render();
+    } catch (e) {
+      if (e && e.code === 'permission-denied'){
+        // Firestore rules do not allow the update yet: remove the message completely instead
+        try { await db.collection('messages').doc(mid).delete(); toast('Message deleted for everyone'); removeLocalMessage(mid); }
+        catch (e2) { toast(friendly(e2)); return; }
+      } else { toast(friendly(e)); return; }
+    }
   } else {
     const h = hiddenIds();
     if (!h.includes(mid)) h.push(mid);
     saveHidden(h);
     toast('Message deleted for you');
   }
-  removeLocalMessage(mid);
+  if (!everyone) removeLocalMessage(mid);
 }
 
 /* ---------- Voice message player ---------- */
@@ -3852,7 +3888,23 @@ document.addEventListener('click', e => {
     render();
   }
   else if (act === 'save') saveMe();
+  else if (act === 'edit-bio') openBioModal();
 });
+function openBioModal(){
+  modal('Edit bio', `<p>Write a short bio. It helps find common ground with other members.</p>
+    <textarea id="bio-edit-in" rows="5" maxlength="500" style="margin-top:12px" placeholder="Tell people a little about yourself.">${esc(me.bio)}</textarea>`,
+    [{label:'Save bio', cls:'primary', fn:saveBioFromModal}, {label:'Cancel', fn:() => {}}]);
+  const t = $('#bio-edit-in'); if (t){ t.focus(); t.setSelectionRange(t.value.length, t.value.length); }
+}
+async function saveBioFromModal(){
+  const bio = ($('#bio-edit-in') ? $('#bio-edit-in').value : me.bio).trim();
+  try {
+    await saveProfile({bio});
+    me.bio = bio;
+    toast('Bio updated');
+  } catch (e) { toast(friendly(e)); }
+  render();
+}
 
 async function saveMe(){
   const fields = {
