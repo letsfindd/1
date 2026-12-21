@@ -1208,6 +1208,8 @@ async function startMember(){
   openThread = null; gq = ''; $('#gq').value = '';
   showApp();
   startPolling();
+  locCheckAt = 0;
+  setTimeout(checkNewLocation, 2000);
 }
 function setAuthMode(mode){
   authMode = mode;
@@ -2115,6 +2117,7 @@ function startPolling(){
     const a = document.activeElement;
     const typing = a && ['INPUT', 'TEXTAREA', 'SELECT'].includes(a.tagName);
     const before = dataSignature();
+    checkNewLocation();
     await refreshAll(false);
     if (!typing && !pointerBusy && tab !== 'me' && dataSignature() !== before) render();
   }, 15000);
@@ -3489,6 +3492,47 @@ function requestLocation(){
     render();
   }, {enableHighAccuracy: true, timeout: 15000, maximumAge: 0});
 }
+
+/* ---------- New location detected: ask before updating ---------- */
+let locCheckAt = 0;
+const NEW_LOC_KM = 5;
+async function checkNewLocation(){
+  if (!meUid || !me || !hasLocation() || $('#shell').hidden || !$('#modal').hidden) return;
+  if (Date.now() - locCheckAt < 10 * 60 * 1000) return;
+  const a = document.activeElement;
+  if (a && ['INPUT', 'TEXTAREA', 'SELECT'].includes(a.tagName)) return;
+  if (!navigator.geolocation || !navigator.permissions) return;
+  try {
+    const perm = await navigator.permissions.query({name: 'geolocation'});
+    if (perm.state !== 'granted') return;     // never trigger a surprise browser prompt
+  } catch (e) { return; }
+  locCheckAt = Date.now();
+  navigator.geolocation.getCurrentPosition(pos => {
+    if (!meUid || !me || !$('#modal').hidden) return;
+    const lat = pos.coords.latitude, lng = pos.coords.longitude;
+    const km = haversine(me.lat, me.lng, lat, lng);
+    if (km < NEW_LOC_KM) return;
+    const key = 'lf_loc_skip_' + meUid;
+    try {
+      const d = JSON.parse(localStorage.getItem(key) || 'null');
+      if (d && Date.now() - d.t < 6 * 3600 * 1000 && haversine(d.lat, d.lng, lat, lng) < NEW_LOC_KM) return;
+      localStorage.setItem(key, JSON.stringify({lat, lng, t: Date.now()}));   // any dismissal counts as "not now"
+    } catch (e) {}
+    modal('New location detected',
+      `<p>It looks like you are in a new place, about ${Math.round(km)} km from the location saved on your profile.</p>
+       <p>Allow letsfind to update your location? This keeps your matches and distances accurate. Your exact location is never shown to other members.</p>
+       <p class="hint">Your town and region stay as set on your profile. Update them there if you have moved.</p>`,
+      [{label:'Yes, update my location', cls:'primary', fn:() => acceptNewLocation(lat, lng)}, {label:'Not now', fn:() => {}}]);
+  }, () => {}, {enableHighAccuracy: false, timeout: 10000, maximumAge: 300000});
+}
+function acceptNewLocation(lat, lng){
+  run(async () => {
+    await db.collection('profiles').doc(meUid).set({lat, lng, location_updated: serverTime()}, {merge: true});
+    me.lat = lat; me.lng = lng;
+    try { localStorage.removeItem('lf_loc_skip_' + meUid); } catch (e) {}
+  }, 'Location updated');
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkNewLocation(); });
 
 /* ---------- Session watch ---------- */
 auth.onAuthStateChanged(user => {
