@@ -616,6 +616,41 @@ nav.tabs button:active{background:var(--green-pale);border-radius:12px}
 /* ===== Deleted message ===== */
 .bubble.deleted{background:transparent !important;border:1px dashed rgba(120,120,120,.45) !important;color:var(--text-muted) !important;font-size:13.5px}
 .bubble.deleted svg{vertical-align:-2px}
+#auth-toggle{color:var(--green);font-weight:600}
+.hit-head{font-size:13px;color:var(--text-muted);margin:2px 0 10px;font-weight:600}
+.hit-text{font-size:14px;color:var(--text-mid);margin-top:4px;line-height:1.45;word-break:break-word;white-space:normal}
+.hit-text mark{background:#FCD116;color:#1c1c1a;border-radius:3px;padding:0 2px}
+.star-mark{color:#E8A317;font-size:16px;margin-left:6px;flex:none}
+/* Discover on phones: filters behind a button, one results bar, compact cards */
+.dfilt-btn{display:none}
+.dbar{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.dbtns{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+/* Phone screens: one arrangement across all screens */
+@media (max-width:639px){
+  .dfilters{display:none;margin-bottom:12px}
+  .dfilters.open{display:block}
+  .dfilt-btn{display:inline-flex}
+  .dbar{flex-direction:column;align-items:stretch;gap:8px}
+  .dbar .hint{font-size:13px}
+  .dbtns{justify-content:flex-end}
+  .dbtns .btn{padding:8px 12px;font-size:13px}
+  .grid{gap:12px}
+  .card{padding:16px;gap:10px}
+  main{padding:18px 14px 110px}
+  h1{font-size:1.6rem;margin-bottom:6px}
+  .lead{font-size:14px;margin-bottom:16px}
+  .panel{padding:16px;margin-bottom:14px;border-radius:14px}
+  .row{flex-direction:column;gap:0}
+  .row > .field{width:100%}
+  .field{margin-bottom:12px}
+  input,select,textarea{font-size:16px}
+  nav.tabs{padding:4px 2px calc(4px + env(safe-area-inset-bottom,0px))}
+  nav.tabs button{flex:1;min-width:0;padding:6px 2px;font-size:10.5px;gap:2px}
+  nav.tabs svg{width:20px;height:20px}
+  .conv{padding:12px;gap:12px;margin-bottom:8px}
+  .avatar{width:40px;height:40px;font-size:13px}
+  .card{padding:14px;gap:10px}
+}
 </style>
 </head>
 <body>
@@ -1075,6 +1110,8 @@ async function loadMe(){
   const profSnap = await db.collection('profiles').doc(meUid).get();
   me = toMe(profSnap.exists ? profSnap.data() : null, accSnap.data());
   me.pinned = accSnap.data().pinned || [];
+  me.starred = accSnap.data().starred || [];
+  me.favs = accSnap.data().favs || [];
 }
 async function loadSuspended(){
   const snap = await db.collection('suspensions').where('suspended', '==', true).get();
@@ -1549,14 +1586,21 @@ function filtersInner(){
       <input type="range" min="5" max="500" step="5" value="${filters.maxKm}" data-f="maxKm" aria-label="Maximum distance">
     </div>`;
 }
+let dfOpen = false;
 function renderDiscover(){
   return `<h1>Discover</h1>
     <p class="lead">Browse people near you or further away. Search by name or refine with filters.</p>
-    <div class="panel">
-
+    <div class="panel dfilters ${dfOpen ? 'open' : ''}" id="dfilters">
       ${filtersInner()}
     </div>
-    <div class="actions" style="justify-content:space-between;margin-bottom:12px"><p class="hint" id="dcount" style="margin:0"></p><div class="actions" style="margin:0"><button class="btn primary" data-act="search-people" type="button">Search</button><button class="btn quiet" data-act="clear-filters" type="button">Clear all filters</button></div></div>
+    <div class="dbar">
+      <p class="hint" id="dcount" style="margin:0"></p>
+      <div class="dbtns">
+        <button class="btn quiet dfilt-btn" data-act="toggle-filters" type="button">${dfOpen ? 'Hide filters' : 'Filters'}</button>
+        <button class="btn primary" data-act="search-people" type="button">Search</button>
+        <button class="btn quiet" data-act="clear-filters" type="button">Clear all</button>
+      </div>
+    </div>
     <div class="grid" id="dresults"></div>`;
 }
 function updateDiscoverResults(){
@@ -1621,10 +1665,22 @@ function convPreviewHtml(p){
 }
 function convListHtml(){
   const q = msgQuery.trim().toLowerCase();
+  if (msgFilter === 'starred') return starredHtml();
+  const base = convListBase();
+  if (!q) return base;
+  const hits = msgHitsFor(q);
+  const head = hits.length
+    ? `<p class="hit-head">${hits.length} message${hits.length > 1 ? 's' : ''} found</p>${hits.map(h => msgRowHtml(h.uid, h.m, q)).join('')}`
+    : '';
+  return head + base;
+}
+function convListBase(){
+  const q = msgQuery.trim().toLowerCase();
   let conv = PEOPLE.filter(p => (rel[p.id] === 'connected' || rel[p.id] === 'blocked') && !isChatHidden(p.id))
     .sort((a,b) => (isPinned(b.id) - isPinned(a.id)) || (new Date((lastMsg(b.id) || {}).at || 0)) - (new Date((lastMsg(a.id) || {}).at || 0)));
   if (msgFilter === 'unread') conv = conv.filter(p => unread[p.id]);
   if (msgFilter === 'pinned') conv = conv.filter(p => isPinned(p.id));
+  if (msgFilter === 'favs') conv = conv.filter(p => isFav(p.id));
   if (q) conv = conv.filter(p => p.name.toLowerCase().includes(q) || previewText(lastMsg(p.id)).toLowerCase().includes(q));
   const showLf = notices.length && !selMode && (msgFilter === 'all' || (msgFilter === 'unread' && lfUnread()))
     && (!q || 'letsfind'.includes(q) || lfPreview().toLowerCase().includes(q));
@@ -1659,7 +1715,7 @@ function renderMessages(){
       <button type="button" class="dots-btn chat-dots" data-act="msgs-menu" aria-label="Menu">⋮</button></div>
     <div class="msgs-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/></svg>
       <input type="search" id="msg-search" value="${esc(msgQuery)}" placeholder="Search chats" autocomplete="off" aria-label="Search chats"></div>
-    <div class="msg-filters">${chip('all', 'All')}${chip('unread', 'Unread')}${chip('pinned', 'Pinned')}</div>
+    <div class="msg-filters">${chip('all', 'All')}${chip('unread', 'Unread')}${chip('pinned', 'Pinned')}${chip('favs', 'Favourites')}${chip('starred', 'Starred')}</div>
     ${selMode ? selBarHtml() : ''}
     <div id="conv-list">${convListHtml()}</div>`;
 }
@@ -2098,7 +2154,7 @@ function renderThread(uid){
       ${m.replyTo ? `<div class="quote" data-jump="${esc(m.replyTo.id || '')}" title="Go to replied message"><b>${m.replyTo.from === 'me' ? 'You' : esc(first(p))}</b>${esc(m.replyTo.text || 'Message')}</div>` : ''}
       ${m.forwarded ? '<div class="fwd-label">↪ Forwarded</div>' : ''}
       <div class="bubble ${mine ? 'me' : 'them'}" data-mid="${esc(m.id)}" data-text="${esc(previewText(m))}">${m.image ? `<img class="msg-img" src="${m.image}" alt="Photo" onerror="this.classList.add('broken')"><span class="media-broken">📷 Photo could not be shown</span>` : ''}${m.file ? `<a class="doc-card" href="${m.file}" download="${esc(m.fileName || 'document')}"><span class="doc-ico">📄</span><span class="doc-name">${esc(m.fileName || 'Document')}</span></a>` : ''}${m.audio ? voiceHtml(m) : ''}${m.text ? esc(m.text) : ''}${!m.text && !m.image && !m.file && !m.audio ? '<span class="media-empty">Message could not be loaded</span>' : ''}</div>
-      <div class="meta">${esc(timeFull(m.at))} ${tick}</div>
+      <div class="meta">${esc(timeFull(m.at))} ${tick}${isStarred(m.id) ? ' ★' : ''}</div>
       ${!m.pending ? `<div class="msg-actions"><button type="button" class="dots-btn" data-act="msg-menu" data-mid="${esc(m.id)}" data-mine="${mine ? 1 : 0}" aria-label="Message options">⋮</button></div>` : ''}
     </div>`;
   }).join('');
@@ -3118,6 +3174,7 @@ function openMsgPop(btn, mid, mine){
   el.innerHTML = [
     !blocked ? `<button type="button" class="mp-btn" data-pop="reply" data-mid="${esc(mid)}">${ICON_REPLY}<span>Reply</span></button>` : '',
     `<button type="button" class="mp-btn" data-pop="forward" data-mid="${esc(mid)}">${ICON_FWD}<span>Forward</span></button>`,
+    `<button type="button" class="mp-btn" data-pop="star" data-mid="${esc(mid)}">${isStarred(mid) ? ICON_STAR_ON : ICON_STAR}<span>${isStarred(mid) ? 'Unstar' : 'Star'}</span></button>`,
     `<button type="button" class="mp-btn danger" data-pop="delete" data-mid="${esc(mid)}" data-mine="${mine ? 1 : 0}">${ICON_TRASH}<span>Delete</span></button>`
   ].join('');
   document.body.appendChild(el);
@@ -3296,6 +3353,7 @@ function openChatMenu(btn){
   const blockedByMe = blocked && rowsByUid[uid] && rowsByUid[uid].blockedBy === meUid;
   const items = [
     {k:'pin', label: isPinned(uid) ? 'Unpin chat' : 'Pin chat'},
+    {k:'fav', label: isFav(uid) ? 'Remove from favourites' : 'Add to favourites'},
     {k:'settings', label:'Chat settings'},
     {k:'report', label:'Report'},
     blocked ? (blockedByMe ? {k:'unblock', label:'Unblock'} : null) : {k:'block', label:'Block', danger:true}
@@ -3486,6 +3544,70 @@ function sendVoice(uid, audio, secs){
 
 /* ---------- Pinned chats ---------- */
 function isPinned(uid){ return ((me && me.pinned) || []).includes(uid); }
+const ICON_STAR = '<svg viewBox="0 0 24 24"><path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.8L12 16.9 6.8 19.6l1-5.8-4.3-4.1 5.9-.8z"/></svg>';
+const ICON_STAR_ON = '<svg viewBox="0 0 24 24" style="fill:currentColor"><path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.8L12 16.9 6.8 19.6l1-5.8-4.3-4.1 5.9-.8z"/></svg>';
+function isStarred(mid){ return ((me && me.starred) || []).includes(mid); }
+function isFav(uid){ return ((me && me.favs) || []).includes(uid); }
+async function accountToggle(field, value, on){
+  try {
+    await db.collection('accounts').doc(meUid).update({
+      [field]: firebase.firestore.FieldValue[on ? 'arrayUnion' : 'arrayRemove'](value)
+    });
+    me[field] = on ? [...(me[field] || []), value] : (me[field] || []).filter(x => x !== value);
+    render();
+  } catch (e) { toast(friendly(e)); }
+}
+function toggleStar(mid){
+  const on = !isStarred(mid);
+  accountToggle('starred', mid, on);
+  toast(on ? 'Message starred' : 'Message unstarred');
+}
+function toggleFav(uid){
+  const on = !isFav(uid);
+  accountToggle('favs', uid, on);
+  toast(on ? 'Added to favourites' : 'Removed from favourites');
+}
+function starredMessages(){
+  const out = [];
+  PEOPLE.forEach(p => (msgs[p.id] || []).forEach(m => { if (!m.pending && isStarred(m.id)) out.push({uid: p.id, m}); }));
+  return out.sort((a, b) => (b.m.at || 0) - (a.m.at || 0));
+}
+
+/* ---------- Message search: full messages with the words highlighted ---------- */
+function hlText(text, q){
+  const t = String(text || '');
+  if (!q) return esc(t);
+  const re = new RegExp('(' + q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ')', 'ig');
+  return t.split(re).map((part, i) => (i % 2 ? `<mark>${esc(part)}</mark>` : esc(part))).join('');
+}
+function msgHitsFor(q){
+  const out = [];
+  PEOPLE.forEach(p => {
+    if (!(rel[p.id] === 'connected' || rel[p.id] === 'blocked') || isChatHidden(p.id)) return;
+    (msgs[p.id] || []).forEach(m => { if (!m.pending && m.text && m.text.toLowerCase().includes(q)) out.push({uid: p.id, m}); });
+  });
+  return out.sort((a, b) => (b.m.at || 0) - (a.m.at || 0)).slice(0, 100);
+}
+function msgRowHtml(uid, m, q){
+  const p = person(uid);
+  return `<div class="conv msg-hit" role="button" tabindex="0" data-act="open-msg" data-id="${esc(uid)}" data-mid="${esc(m.id)}">
+      <div class="avatar" style="background:${tone(uid)};color:${toneInk(uid)}">${initials(p.name)}</div>
+      <div class="conv-main">
+        <div class="conv-top"><span style="font-weight:600;font-size:14.5px">${esc(p.name)}</span><span>${timeLabel(m.at)}</span></div>
+        <div class="hit-text">${m.from === 'me' ? '<b>You:</b> ' : ''}${hlText(m.text, q)}</div>
+      </div>
+      ${isStarred(m.id) ? '<span class="star-mark" title="Starred">★</span>' : ''}
+    </div>`;
+}
+function starredHtml(){
+  const rows = starredMessages().map(({uid, m}) => msgRowHtml(uid, m, '')).join('');
+  return rows || '<div class="empty">No starred messages yet. Open a message’s ⋮ menu and choose Star.</div>';
+}
+function jumpFromSearch(uid, mid){
+  msgQuery = ''; msgFilter = 'all';
+  openChat(uid);
+  setTimeout(() => jumpToMessage(mid), 150);
+}
 async function togglePin(uid){
   const was = isPinned(uid);
   try {
@@ -3738,6 +3860,7 @@ document.addEventListener('click', e => {
     closeMsgPop();
     if (kind === 'reply'){ const pm = findMessage(pmid); if (pm) startReply(pmid, previewText(pm), pm.from); }
     if (kind === 'forward') openForwardModal(pmid);
+    if (kind === 'star') toggleStar(pmid);
     if (kind === 'delete') openDeleteModal(pmid, mine);
     return;
   }
@@ -3758,6 +3881,7 @@ document.addEventListener('click', e => {
     const k = cp.dataset.cpop, cuid = openThread;
     closeMsgPop();
     if (k === 'pin') togglePin(cuid);
+    if (k === 'fav') toggleFav(cuid);
     if (k === 'settings') openChatSettings();
     if (k === 'clear') clearChat(cuid);
     if (k === 'report') openReport(cuid);
@@ -3870,6 +3994,8 @@ document.addEventListener('click', e => {
   else if (act === 'pin') togglePin(id);
   else if (act === 'voice-start') startVoice(openThread);
   else if (act === 'attach') openAttachMenu();
+  else if (act === 'toggle-filters'){ dfOpen = !dfOpen; const f = $('#dfilters'); if (f) f.classList.toggle('open', dfOpen); a.textContent = dfOpen ? 'Hide filters' : 'Filters'; }
+  else if (act === 'open-msg') jumpFromSearch(a.dataset.id, a.dataset.mid);
   else if (act === 'chat-menu') openChatMenu(a);
   else if (act === 'msgs-menu') openMsgsMenu(a);
   else if (act === 'vp-toggle') toggleVoice(a.dataset.mid);
