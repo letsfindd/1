@@ -474,7 +474,7 @@ nav.tabs button{min-width:58px;font-size:11px;padding:6px 4px}
 }
 /* Chat look (from Chat settings) */
 .thread{background:var(--chat-bg,#f7f3ea)}
-.thread .bubble,.cs-preview .bubble{font-size:var(--chat-fs,15px);font-family:var(--chat-ff,inherit);font-weight:var(--chat-fw,400);font-style:var(--chat-st,normal)}
+.thread .bubble,.cs-preview .bubble{font-size:var(--chat-fs,15px);font-family:var(--chat-ff,inherit);font-weight:var(--chat-fw,400);font-style:var(--chat-st,normal);font-variant:var(--chat-fv,normal);letter-spacing:var(--chat-ls,0)}
 .thread .bubble.me,.cs-preview .bubble.me{background:var(--bub-me,var(--green));color:#fff}
 .thread .bubble.them,.cs-preview .bubble.them{background:var(--bub-them,#fff);color:var(--them-text,var(--ink));border:1px solid rgba(0,0,0,.08)}
 .thread .meta,.thread .quote b{color:var(--chat-text,var(--text-muted))}
@@ -616,11 +616,20 @@ nav.tabs button:active{background:var(--green-pale);border-radius:12px}
 /* ===== Deleted message ===== */
 .bubble.deleted{background:transparent !important;border:1px dashed rgba(120,120,120,.45) !important;color:var(--text-muted) !important;font-size:13.5px}
 .bubble.deleted svg{vertical-align:-2px}
-#auth-toggle{color:var(--green);font-weight:600}
-.hit-head{font-size:13px;color:var(--text-muted);margin:2px 0 10px;font-weight:600}
-.hit-text{font-size:14px;color:var(--text-mid);margin-top:4px;line-height:1.45;word-break:break-word;white-space:normal}
-.hit-text mark{background:#FCD116;color:#1c1c1a;border-radius:3px;padding:0 2px}
-.star-mark{color:#E8A317;font-size:16px;margin-left:6px;flex:none}
+
+/* ===== Search results, favourites, stars ===== */
+.res-head{font-size:12px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--text-muted);margin:14px 2px 8px}
+.conv.hit{align-items:flex-start}
+.hit-text{font-size:14px;color:var(--text);margin-top:3px;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.45}
+.hit-text mark,.rail-conv .p mark{background:#ffe066;color:#1c1c1a;border-radius:3px;padding:0 2px}
+.star-mark{color:#E0A100}
+.fav-mark{color:#D6336C;font-size:15px;flex:none}
+.conv.sel{background:var(--green-pale) !important;border-color:var(--green) !important}
+.cs-sec .seg{flex-wrap:wrap}
+.cs-sec .seg button{flex:1 1 auto}
+.login-card .fine a,#auth-toggle{color:var(--green);font-weight:600;text-decoration:none}
+.login-card .fine a:hover,#auth-toggle:hover{text-decoration:underline}
+
 /* Discover on phones: filters behind a button, one results bar, compact cards */
 .dfilt-btn{display:none}
 .dbar{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:12px}
@@ -635,7 +644,6 @@ nav.tabs button:active{background:var(--green-pale);border-radius:12px}
   .dbtns{justify-content:flex-end}
   .dbtns .btn{padding:8px 12px;font-size:13px}
   .grid{gap:12px}
-  .card{padding:16px;gap:10px}
   main{padding:18px 14px 110px}
   h1{font-size:1.6rem;margin-bottom:6px}
   .lead{font-size:14px;margin-bottom:16px}
@@ -650,6 +658,12 @@ nav.tabs button:active{background:var(--green-pale);border-radius:12px}
   .conv{padding:12px;gap:12px;margin-bottom:8px}
   .avatar{width:40px;height:40px;font-size:13px}
   .card{padding:14px;gap:10px}
+}
+/* The message box rides on top of the keyboard */
+.wa-row{transition:none}
+/* The message box sits higher on phones, away from the bottom of the screen */
+@media (max-width:639px){
+  body.chat-mode .wa-row{margin-bottom:6vh}
 }
 </style>
 </head>
@@ -918,8 +932,25 @@ function normPhone(raw){
 const PHONE_USED_MSG = 'This phone number has already been used. Sign in instead, or use a different number.';
 const maskPhone = ph => `+233 ${ph.slice(4, 6)} *** ${ph.slice(-4)}`;
 const sameWord = (a,b) => String(a).toLowerCase() === String(b).toLowerCase();
-const tone = id => { let h = 0; for (const c of id) h = (h*31 + c.charCodeAt(0)) % 360; return `hsl(${h} 22% 88%)`; };
-const toneInk = id => { let h = 0; for (const c of id) h = (h*31 + c.charCodeAt(0)) % 360; return `hsl(${h} 25% 28%)`; };
+/* Every member gets their own colour: colours are handed out in order, so no two members share one until there are more than 24 */
+const TONE_PAL = [['#D32F2F','#fff'],['#1976D2','#fff'],['#2E7D32','#fff'],['#F57C00','#fff'],['#7B1FA2','#fff'],['#00897B','#fff'],
+  ['#C2185B','#fff'],['#5D4037','#fff'],['#303F9F','#fff'],['#0097A7','#fff'],['#827717','#fff'],['#F4511E','#fff'],
+  ['#6A1B9A','#fff'],['#0288D1','#fff'],['#388E3C','#fff'],['#AD1457','#fff'],['#FDD835','#3E2723'],['#CDDC39','#33691E'],
+  ['#F48FB1','#880E4F'],['#81D4FA','#01579B'],['#80CBC4','#004D40'],['#B39DDB','#311B92'],['#FFAB91','#BF360C'],['#FFCA28','#4E342E']];
+let _toneKey = '', _toneOrder = [];
+function toneEntry(id){
+  id = String(id);
+  try {
+    const key = PEOPLE.length + '|' + meUid;
+    if (key !== _toneKey){ _toneKey = key; _toneOrder = PEOPLE.map(p => String(p.id)).concat(meUid ? [String(meUid)] : []).sort(); }
+  } catch (e) { _toneOrder = []; }
+  let i = _toneOrder.indexOf(id);
+  if (i < 0){ i = 0; for (const c of id) i = (i * 31 + c.charCodeAt(0)) % 9973; }
+  return TONE_PAL[(i * 7) % TONE_PAL.length];
+}
+const tone = id => toneEntry(id)[0];
+const toneInk = id => toneEntry(id)[1];
+const toneTint = id => toneEntry(id)[0] + '24';
 const initials = n => String(n).split(' ').map(w => w[0] || '').slice(0,2).join('').toUpperCase();
 const first = p => String(p.name).split(' ')[0];
 const distLabel = km => km == null ? 'Distance unknown' : km <= NEARBY_KM ? `Nearby, ${km} km` : `${km} km away`;
@@ -1110,8 +1141,12 @@ async function loadMe(){
   const profSnap = await db.collection('profiles').doc(meUid).get();
   me = toMe(profSnap.exists ? profSnap.data() : null, accSnap.data());
   me.pinned = accSnap.data().pinned || [];
+  me.favs = accSnap.data().favourites || [];
   me.starred = accSnap.data().starred || [];
-  me.favs = accSnap.data().favs || [];
+  // Chat look follows the account, so the app and the website match
+  const rc = accSnap.data().chat_cs;
+  if (rc && typeof rc === 'object'){ Object.assign(chatCs, rc); try { localStorage.setItem('lf_chat_cs', JSON.stringify(chatCs)); } catch (e) {} }
+  else { try { if (localStorage.getItem('lf_chat_cs')) saveChatCs(); } catch (e) {} }
 }
 async function loadSuspended(){
   const snap = await db.collection('suspensions').where('suspended', '==', true).get();
@@ -1331,6 +1366,7 @@ async function startMember(){
   openThread = null; gq = ''; $('#gq').value = '';
   showApp();
   startPolling();
+  setTimeout(showApkPrompt, 900);
   locCheckAt = 0;
   setTimeout(checkNewLocation, 2000);
 }
@@ -1660,50 +1696,50 @@ function convPreviewHtml(p){
   const lm = lastMsg(p.id), n = unreadCountOf(p.id);
   if (n > 1) return esc(`${n} new messages`);
   if (!lm) return 'No messages yet. Say hello.';
-  const tick = lm.from === 'me' ? (lm.pending ? '<span class="tick">○</span> ' : (lm.read ? '<span class="tick read">✓✓</span> ' : '<span class="tick">✓✓</span> ')) : '';
+  const tick = lm.from === 'me' ? (lm.pending ? '<span class="tick">○</span> ' : (lm.read ? '<span class="tick read">✓✓</span> ' : '<span class="tick">✓</span> ')) : '';
   return tick + esc(previewText(lm));
 }
 function convListHtml(){
   const q = msgQuery.trim().toLowerCase();
-  if (msgFilter === 'starred') return starredHtml();
-  const base = convListBase();
-  if (!q) return base;
-  const hits = msgHitsFor(q);
-  const head = hits.length
-    ? `<p class="hit-head">${hits.length} message${hits.length > 1 ? 's' : ''} found</p>${hits.map(h => msgRowHtml(h.uid, h.m, q)).join('')}`
-    : '';
-  return head + base;
-}
-function convListBase(){
-  const q = msgQuery.trim().toLowerCase();
+  if (msgFilter === 'starred'){
+    const sh = msgHits(q, {starred: true});
+    return sh.length ? hitRowsHtml(sh, q) : `<div class="empty">${q ? 'No starred messages match your search.' : 'No starred messages yet. Tap the three dots under a message and choose Star.'}</div>`;
+  }
   let conv = PEOPLE.filter(p => (rel[p.id] === 'connected' || rel[p.id] === 'blocked') && !isChatHidden(p.id))
     .sort((a,b) => (isPinned(b.id) - isPinned(a.id)) || (new Date((lastMsg(b.id) || {}).at || 0)) - (new Date((lastMsg(a.id) || {}).at || 0)));
   if (msgFilter === 'unread') conv = conv.filter(p => unread[p.id]);
   if (msgFilter === 'pinned') conv = conv.filter(p => isPinned(p.id));
-  if (msgFilter === 'favs') conv = conv.filter(p => isFav(p.id));
-  if (q) conv = conv.filter(p => p.name.toLowerCase().includes(q) || previewText(lastMsg(p.id)).toLowerCase().includes(q));
+  if (msgFilter === 'fav') conv = conv.filter(p => isFav(p.id));
+  if (q) conv = conv.filter(p => p.name.toLowerCase().includes(q));
   const showLf = notices.length && !selMode && (msgFilter === 'all' || (msgFilter === 'unread' && lfUnread()))
     && (!q || 'letsfind'.includes(q) || lfPreview().toLowerCase().includes(q));
   const rows = conv.map(p => {
     const lm = lastMsg(p.id);
     const isUnread = !!unread[p.id];
-    return `<div class="conv ${isUnread ? 'unread' : ''} ${selMode && selSet.has(p.id) ? 'sel' : ''}" role="button" tabindex="0" data-act="open" data-id="${p.id}">
+    return `<div class="conv ${isUnread ? 'unread' : ''} ${selMode && selSet.has(p.id) ? 'sel' : ''}" style="background:${toneTint(p.id)};border-color:${tone(p.id)}55" role="button" tabindex="0" data-act="open" data-id="${p.id}">
       ${selMode ? `<span class="sel-dot ${selSet.has(p.id) ? 'on' : ''}">✓</span>` : ''}
       <div class="avatar" style="background:${tone(p.id)};color:${toneInk(p.id)}">${initials(p.name)}</div>
       <div class="conv-main">
         <div class="conv-top"><span style="color:inherit;font-weight:600;font-size:15px">${rel[p.id] === 'blocked' ? '🚫 ' : ''}${esc(p.name)}</span>${presenceDot(p.id)}<span>${timeLabel(lm && lm.at)}</span></div>
         <div class="conv-prev">${convPreviewHtml(p)}</div>
       </div>
+      ${isFav(p.id) ? '<span class="fav-mark" title="Favourite">♥</span>' : ''}
       ${isPinned(p.id) ? '<span class="pinned-mark" title="Pinned">📌</span>' : ''}
       ${selMode ? '' : `<button type="button" class="pin-btn" data-act="pin" data-id="${p.id}">${isPinned(p.id) ? 'Unpin' : 'Pin'}</button>`}
       ${isUnread ? '<span class="udot" aria-label="Unread"></span>' : ''}
     </div>`;
   }).join('');
+  if (q){
+    const uidOk = id => msgFilter === 'unread' ? !!unread[id] : msgFilter === 'pinned' ? isPinned(id) : msgFilter === 'fav' ? isFav(id) : true;
+    const hits = msgHits(q, {uidOk});
+    const out = (showLf ? lfRowHtml() : '') + (rows ? '<div class="res-head">Chats</div>' + rows : '') + (hits.length ? '<div class="res-head">Messages</div>' + hitRowsHtml(hits, q) : '');
+    return out || '<div class="empty">No chats or messages match your search.</div>';
+  }
   const html = (showLf ? lfRowHtml() : '') + rows;
   if (html) return html;
-  if (q) return '<div class="empty">No chats match your search.</div>';
   if (msgFilter === 'unread') return '<div class="empty">No unread chats.</div>';
   if (msgFilter === 'pinned') return '<div class="empty">No pinned chats yet. Tap Pin on a chat to keep it at the top.</div>';
+  if (msgFilter === 'fav') return '<div class="empty">No favourite chats yet. Open a chat, tap the three dots and choose Add to favourites.</div>';
   return '<div class="empty">Messages appear here once you are connected with someone.</div>';
 }
 function renderMessages(){
@@ -1715,7 +1751,7 @@ function renderMessages(){
       <button type="button" class="dots-btn chat-dots" data-act="msgs-menu" aria-label="Menu">⋮</button></div>
     <div class="msgs-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/></svg>
       <input type="search" id="msg-search" value="${esc(msgQuery)}" placeholder="Search chats" autocomplete="off" aria-label="Search chats"></div>
-    <div class="msg-filters">${chip('all', 'All')}${chip('unread', 'Unread')}${chip('pinned', 'Pinned')}${chip('favs', 'Favourites')}${chip('starred', 'Starred')}</div>
+    <div class="msg-filters">${chip('all', 'All')}${chip('unread', 'Unread')}${chip('pinned', 'Pinned')}${chip('fav', 'Favourites')}${chip('starred', 'Starred')}</div>
     ${selMode ? selBarHtml() : ''}
     <div id="conv-list">${convListHtml()}</div>`;
 }
@@ -2154,7 +2190,7 @@ function renderThread(uid){
       ${m.replyTo ? `<div class="quote" data-jump="${esc(m.replyTo.id || '')}" title="Go to replied message"><b>${m.replyTo.from === 'me' ? 'You' : esc(first(p))}</b>${esc(m.replyTo.text || 'Message')}</div>` : ''}
       ${m.forwarded ? '<div class="fwd-label">↪ Forwarded</div>' : ''}
       <div class="bubble ${mine ? 'me' : 'them'}" data-mid="${esc(m.id)}" data-text="${esc(previewText(m))}">${m.image ? `<img class="msg-img" src="${m.image}" alt="Photo" onerror="this.classList.add('broken')"><span class="media-broken">📷 Photo could not be shown</span>` : ''}${m.file ? `<a class="doc-card" href="${m.file}" download="${esc(m.fileName || 'document')}"><span class="doc-ico">📄</span><span class="doc-name">${esc(m.fileName || 'Document')}</span></a>` : ''}${m.audio ? voiceHtml(m) : ''}${m.text ? esc(m.text) : ''}${!m.text && !m.image && !m.file && !m.audio ? '<span class="media-empty">Message could not be loaded</span>' : ''}</div>
-      <div class="meta">${esc(timeFull(m.at))} ${tick}${isStarred(m.id) ? ' ★' : ''}</div>
+      <div class="meta">${isStarred(m.id) ? '<span class="star-mark">★</span> ' : ''}${esc(timeFull(m.at))} ${tick}</div>
       ${!m.pending ? `<div class="msg-actions"><button type="button" class="dots-btn" data-act="msg-menu" data-mid="${esc(m.id)}" data-mine="${mine ? 1 : 0}" aria-label="Message options">⋮</button></div>` : ''}
     </div>`;
   }).join('');
@@ -3161,6 +3197,7 @@ function sendAttachment(uid, extra){
 /* ---------- Three-dot menu: small oval next to the message ---------- */
 const ICON_REPLY = '<svg viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5V20"/></svg>';
 const ICON_FWD = '<svg viewBox="0 0 24 24"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5A5.5 5.5 0 0 0 4 14.5V20"/></svg>';
+const ICON_STAR = '<svg viewBox="0 0 24 24"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.2 6.4 20.2l1.1-6.2L3 9.6l6.2-.9z"/></svg>';
 const ICON_TRASH = '<svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>';
 let popMenu = null;
 function closeMsgPop(){ if (popMenu){ popMenu.remove(); popMenu = null; } }
@@ -3174,7 +3211,7 @@ function openMsgPop(btn, mid, mine){
   el.innerHTML = [
     !blocked ? `<button type="button" class="mp-btn" data-pop="reply" data-mid="${esc(mid)}">${ICON_REPLY}<span>Reply</span></button>` : '',
     `<button type="button" class="mp-btn" data-pop="forward" data-mid="${esc(mid)}">${ICON_FWD}<span>Forward</span></button>`,
-    `<button type="button" class="mp-btn" data-pop="star" data-mid="${esc(mid)}">${isStarred(mid) ? ICON_STAR_ON : ICON_STAR}<span>${isStarred(mid) ? 'Unstar' : 'Star'}</span></button>`,
+    `<button type="button" class="mp-btn" data-pop="star" data-mid="${esc(mid)}">${ICON_STAR}<span>${isStarred(mid) ? 'Unstar' : 'Star'}</span></button>`,
     `<button type="button" class="mp-btn danger" data-pop="delete" data-mid="${esc(mid)}" data-mine="${mine ? 1 : 0}">${ICON_TRASH}<span>Delete</span></button>`
   ].join('');
   document.body.appendChild(el);
@@ -3264,15 +3301,35 @@ document.addEventListener('pointermove', e => {
 
 /* ---------- Chat settings ---------- */
 const CHAT_BGS = {cream:['Cream','#f7f3ea',0], sky:['Sky','#e8f1f8',0], mint:['Mint','#e6f4ee',0], sand:['Sand','#f5ead8',0],
-  rose:['Rose','#f8e6ea',0], lavender:['Lavender','#ece8f6',0], charcoal:['Charcoal','#1f2328',1], midnight:['Midnight','#14202b',1], forest:['Forest','#16281f',1]};
-const BUB_ME = {teal:['Teal','#0E5A6B'], ruby:['Ruby','#9B1B1B'], plum:['Plum','#5B2A6B'], amber:['Amber','#C8922A'], slate:['Slate','#3D4B5C'], coral:['Coral','#E0703A']};
-const BUB_THEM = {white:['White','#ffffff',0], ivory:['Ivory','#fbf6ea',0], mint:['Mint','#e4f3ec',0], sky:['Sky','#e5f0fa',0], dark:['Dark','#2a3038',1]};
-const CHAT_SIZES = {sm:['Small',13], md:['Medium',15], lg:['Large',17], xl:['Extra large',19]};
-const CHAT_FONTS = {sans:['Modern','Outfit, system-ui, sans-serif'], serif:['Classic serif','Georgia, serif'], mono:['Typewriter',"'Courier New', monospace"], rounded:['Friendly',"'Trebuchet MS', sans-serif"]};
-const CHAT_WEIGHTS = {reg:['Regular',400], med:['Medium',500], bold:['Bold',700]};
-let chatCs = {bg:'cream', me:'teal', them:'white', size:'md', font:'sans', weight:'reg', style:'normal'};
+  rose:['Rose','#f8e6ea',0], lavender:['Lavender','#ece8f6',0], peach:['Peach','#fde8d8',0], lemon:['Lemon','#fbf5cf',0],
+  lilac:['Lilac','#f0e6fa',0], aqua:['Aqua','#dff5f3',0], blush:['Blush','#fdeaf1',0], sage:['Sage','#e4ebdc',0],
+  skyblue:['Baby blue','#dbeafe',0], lime:['Lime','#eef6d8',0], coral:['Coral','#fde4df',0], stone:['Stone','#ece9e4',0],
+  gold:['Gold','#faf0c8',0], white:['White','#ffffff',0],
+  charcoal:['Charcoal','#1f2328',1], midnight:['Midnight','#14202b',1], forest:['Forest','#16281f',1], navy:['Navy','#0f1b3d',1],
+  wine:['Wine','#2b0f1a',1], plumdark:['Deep plum','#24122e',1], espresso:['Espresso','#2a1d16',1], tealdark:['Deep teal','#0b2b2f',1],
+  graphite:['Black','#0d0d0d',1], olive:['Olive','#232a14',1], ocean:['Ocean','#0b2a40',1]};
+const BUB_ME = {teal:['Teal','#0E5A6B'], ruby:['Ruby','#9B1B1B'], plum:['Plum','#5B2A6B'], amber:['Amber','#C8922A'], slate:['Slate','#3D4B5C'], coral:['Coral','#E0703A'],
+  emerald:['Emerald','#1E8449'], navy:['Navy','#1F3A93'], magenta:['Magenta','#B03A8C'], orange:['Orange','#D35400'], crimson:['Crimson','#C0392B'],
+  indigo:['Indigo','#4A4AC9'], aqua:['Aqua','#138D90'], olive:['Olive','#6B7A1F'], brown:['Brown','#7B4A2B'], pink:['Pink','#D6336C'],
+  sky:['Sky','#1C7ED6'], forest:['Forest','#2B7A3B'], violet:['Violet','#7048E8'], gold:['Gold','#B7791F'], black:['Black','#1a1a1a']};
+const BUB_THEM = {white:['White','#ffffff',0], ivory:['Ivory','#fbf6ea',0], mint:['Mint','#e4f3ec',0], sky:['Sky','#e5f0fa',0],
+  blush:['Blush','#fde8ee',0], lemon:['Lemon','#fff6c9',0], lilac:['Lilac','#efe7fb',0], peach:['Peach','#ffe9dc',0], aqua:['Aqua','#dcf3f1',0], grey:['Light grey','#e9ecef',0],
+  dark:['Dark','#2a3038',1], navy:['Navy','#1c2a48',1], wine:['Wine','#3a1a28',1], forest:['Forest','#1f3a2a',1], black:['Black','#111111',1]};
+const CHAT_SIZES = {xs:['Tiny',12], sm:['Small',13], md:['Medium',15], lg:['Large',17], xl:['Extra large',19], xxl:['Huge',22]};
+const CHAT_FONTS = {sans:['Modern','Outfit, system-ui, sans-serif'], serif:['Classic serif','Georgia, serif'], mono:['Typewriter',"'Courier New', monospace"], rounded:['Friendly',"'Trebuchet MS', sans-serif"],
+  clean:['Clean',"Verdana, Geneva, sans-serif"], humanist:['Humanist',"Tahoma, 'Segoe UI', sans-serif"], book:['Book',"'Palatino Linotype', Palatino, 'Book Antiqua', serif"],
+  times:['Newspaper',"'Times New Roman', Times, serif"], condensed:['Condensed',"'Arial Narrow', sans-serif-condensed, sans-serif"], light:['Light',"sans-serif-light, 'Helvetica Neue', Arial, sans-serif"],
+  casual:['Casual',"'Comic Sans MS', 'Comic Neue', casual, cursive"], script:['Handwriting',"'Brush Script MT', 'Segoe Script', cursive"], elegant:['Elegant',"'Playfair Display', Georgia, serif"]};
+const CHAT_WEIGHTS = {light:['Light',300], reg:['Regular',400], med:['Medium',500], semi:['Semi-bold',600], bold:['Bold',700], black:['Extra bold',900]};
+const CHAT_STYLES = {normal:['Normal'], italic:['Italic'], caps:['Small caps']};
+const CHAT_SPACING = {tight:['Tight',-0.2], normal:['Normal',0], wide:['Wide',0.6], xwide:['Extra wide',1.2]};
+let chatCs = {bg:'cream', me:'teal', them:'white', size:'md', font:'sans', weight:'reg', style:'normal', spacing:'normal'};
 try { chatCs = Object.assign(chatCs, JSON.parse(localStorage.getItem('lf_chat_cs') || '{}')); } catch (e) {}
-function saveChatCs(){ try { localStorage.setItem('lf_chat_cs', JSON.stringify(chatCs)); } catch (e) {} }
+function saveChatCs(){
+  try { localStorage.setItem('lf_chat_cs', JSON.stringify(chatCs)); } catch (e) {}
+  // Also kept on the account so the app and the website look the same
+  try { if (meUid && db) db.collection('accounts').doc(meUid).update({chat_cs: chatCs}).catch(() => {}); } catch (e) {}
+}
 
 /* ---------- Doodle pattern for the chat background ---------- */
 function chatPattern(dark){
@@ -3315,7 +3372,9 @@ function chatStyle(){
     `--chat-fs:${(CHAT_SIZES[chatCs.size] || CHAT_SIZES.md)[1]}px`,
     `--chat-ff:${(CHAT_FONTS[chatCs.font] || CHAT_FONTS.sans)[1]}`,
     `--chat-fw:${(CHAT_WEIGHTS[chatCs.weight] || CHAT_WEIGHTS.reg)[1]}`,
-    `--chat-st:${chatCs.style === 'italic' ? 'italic' : 'normal'}`
+    `--chat-st:${chatCs.style === 'italic' ? 'italic' : 'normal'}`,
+    `--chat-fv:${chatCs.style === 'caps' ? 'small-caps' : 'normal'}`,
+    `--chat-ls:${(CHAT_SPACING[chatCs.spacing] || CHAT_SPACING.normal)[1]}px`
   ].join(';');
 }
 function chatSettingsBody(){
@@ -3332,16 +3391,98 @@ function chatSettingsBody(){
     <div class="cs-sec"><span class="label">Their messages</span><div class="cs-row">${sw(BUB_THEM, 'them')}</div></div>
     <div class="cs-sec"><span class="label">Text size</span><div class="seg">${seg(CHAT_SIZES, 'size')}</div></div>
     <div class="cs-sec"><span class="label">Font</span><select data-csel="font">${Object.entries(CHAT_FONTS).map(([k, v]) =>
-      `<option value="${k}" ${chatCs.font === k ? 'selected' : ''}>${esc(v[0])}</option>`).join('')}</select></div>
-    <div class="cs-sec"><span class="label">Text style</span><div class="seg">${seg(CHAT_WEIGHTS, 'weight')}</div>
-      <div class="seg" style="margin-top:8px">
-        <button type="button" class="${chatCs.style === 'normal' ? 'on' : ''}" data-cs="style" data-v="normal">Normal</button>
-        <button type="button" class="${chatCs.style === 'italic' ? 'on' : ''}" data-cs="style" data-v="italic">Italic</button>
-      </div></div>`;
+      `<option value="${k}" ${chatCs.font === k ? 'selected' : ''} style="font-family:${v[1]}">${esc(v[0])}</option>`).join('')}</select></div>
+    <div class="cs-sec"><span class="label">Text weight</span><div class="seg">${seg(CHAT_WEIGHTS, 'weight')}</div></div>
+    <div class="cs-sec"><span class="label">Text style</span><div class="seg">${seg(CHAT_STYLES, 'style')}</div></div>
+    <div class="cs-sec"><span class="label">Letter spacing</span><div class="seg">${seg(CHAT_SPACING, 'spacing')}</div></div>`;
 }
 function openChatSettings(){
   modal('Chat settings', chatSettingsBody(), [{label:'Done', cls:'primary', fn:() => {}}]);
   $('.modal').insertAdjacentHTML('afterbegin', '<button type="button" class="modal-x" data-m="0" aria-label="Close">✕</button>');
+}
+
+/* ---------- Favourite chats and starred messages ---------- */
+function isFav(uid){ return ((me && me.favs) || []).includes(uid); }
+async function toggleFav(uid){
+  const was = isFav(uid);
+  try {
+    await db.collection('accounts').doc(meUid).update({favourites: firebase.firestore.FieldValue[was ? 'arrayRemove' : 'arrayUnion'](uid)});
+    me.favs = was ? me.favs.filter(x => x !== uid) : [...(me.favs || []), uid];
+    toast(was ? 'Removed from favourites' : 'Added to favourites');
+  } catch (e) { toast(friendly(e)); }
+}
+function isStarred(mid){ return ((me && me.starred) || []).includes(mid); }
+async function toggleStar(mid){
+  if (String(mid).startsWith('tmp-')){ toast('Wait for the message to finish sending'); return; }
+  const was = isStarred(mid);
+  try {
+    await db.collection('accounts').doc(meUid).update({starred: firebase.firestore.FieldValue[was ? 'arrayRemove' : 'arrayUnion'](mid)});
+    me.starred = was ? me.starred.filter(x => x !== mid) : [...(me.starred || []), mid];
+    const meta = document.querySelector('#msg-' + CSS.escape(mid) + ' .meta');
+    if (meta){
+      const ex = meta.querySelector('.star-mark');
+      if (was){ if (ex) ex.remove(); }
+      else if (!ex) meta.insertAdjacentHTML('afterbegin', '<span class="star-mark">★</span> ');
+    }
+    toast(was ? 'Message unstarred' : 'Message starred');
+  } catch (e) { toast(friendly(e)); }
+}
+function hl(text, q){
+  const t = String(q || '').trim().toLowerCase(), str = String(text);
+  if (!t) return esc(str);
+  const low = str.toLowerCase();
+  let out = '', i = 0;
+  for (;;){
+    const j = low.indexOf(t, i);
+    if (j < 0){ out += esc(str.slice(i)); break; }
+    out += esc(str.slice(i, j)) + '<mark>' + esc(str.slice(j, j + t.length)) + '</mark>';
+    i = j + t.length;
+  }
+  return out;
+}
+/* Messages (not chat names) that contain the search words, newest first */
+function msgHits(q, opts){
+  opts = opts || {};
+  const t = String(q || '').trim().toLowerCase();
+  if (!t && !opts.starred) return [];
+  const out = [];
+  PEOPLE.forEach(p => {
+    if (!(rel[p.id] === 'connected' || rel[p.id] === 'blocked') || isChatHidden(p.id)) return;
+    if (opts.uidOk && !opts.uidOk(p.id)) return;
+    (msgs[p.id] || []).forEach(m => {
+      if (m.deleted) return;
+      if (opts.starred && !isStarred(m.id)) return;
+      const text = m.text || (m.fileName ? m.fileName : previewText(m));
+      if (t && !(String(m.text || '') + ' ' + String(m.fileName || '')).toLowerCase().includes(t)) return;
+      out.push({p, m, text});
+    });
+  });
+  out.sort((a, b) => new Date(b.m.at || 0) - new Date(a.m.at || 0));
+  return out.slice(0, 80);
+}
+function hitRowsHtml(hits, q){
+  return hits.map(h => `<div class="conv hit" style="background:${toneTint(h.p.id)};border-color:${tone(h.p.id)}55" role="button" tabindex="0" data-act="open-msg" data-id="${h.p.id}" data-mid="${esc(h.m.id)}">
+      <div class="avatar" style="background:${tone(h.p.id)};color:${toneInk(h.p.id)}">${initials(h.p.name)}</div>
+      <div class="conv-main">
+        <div class="conv-top"><span style="color:inherit;font-weight:600;font-size:15px">${h.m.from === 'me' ? 'You to ' : ''}${esc(h.p.name)}</span><span>${isStarred(h.m.id) ? '<b class="star-mark">★</b> ' : ''}${timeLabel(h.m.at)}</span></div>
+        <div class="hit-text">${hl(h.text, q)}</div>
+      </div>
+    </div>`).join('');
+}
+function railHits(){
+  const q = railQuery.trim();
+  if (!q) return '';
+  const hits = msgHits(q).slice(0, 30);
+  if (!hits.length) return '';
+  return '<div class="res-head" style="margin-top:10px">Messages</div>' + hits.map(h => `<div class="rail-conv" role="button" tabindex="0" data-act="open-msg" data-id="${h.p.id}" data-mid="${esc(h.m.id)}">
+      <div class="avatar" style="width:36px;height:36px;font-size:12px;background:${tone(h.p.id)};color:${toneInk(h.p.id)}">${initials(h.p.name)}</div>
+      <div class="t"><div class="n">${esc(h.p.name)}</div><div class="p" style="white-space:normal">${hl(h.text, q)}</div></div>
+      <small>${esc(timeLabel(h.m.at))}</small>
+    </div>`).join('');
+}
+function openChatAtMessage(uid, mid){
+  openChat(uid);
+  setTimeout(() => jumpToMessage(mid), 160);
 }
 
 /* ---------- Chat menu (three dots in the chat) ---------- */
@@ -3542,72 +3683,22 @@ function sendVoice(uid, audio, secs){
   });
 }
 
-/* ---------- Pinned chats ---------- */
-function isPinned(uid){ return ((me && me.pinned) || []).includes(uid); }
-const ICON_STAR = '<svg viewBox="0 0 24 24"><path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.8L12 16.9 6.8 19.6l1-5.8-4.3-4.1 5.9-.8z"/></svg>';
-const ICON_STAR_ON = '<svg viewBox="0 0 24 24" style="fill:currentColor"><path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.8L12 16.9 6.8 19.6l1-5.8-4.3-4.1 5.9-.8z"/></svg>';
-function isStarred(mid){ return ((me && me.starred) || []).includes(mid); }
-function isFav(uid){ return ((me && me.favs) || []).includes(uid); }
-async function accountToggle(field, value, on){
-  try {
-    await db.collection('accounts').doc(meUid).update({
-      [field]: firebase.firestore.FieldValue[on ? 'arrayUnion' : 'arrayRemove'](value)
-    });
-    me[field] = on ? [...(me[field] || []), value] : (me[field] || []).filter(x => x !== value);
-    render();
-  } catch (e) { toast(friendly(e)); }
-}
-function toggleStar(mid){
-  const on = !isStarred(mid);
-  accountToggle('starred', mid, on);
-  toast(on ? 'Message starred' : 'Message unstarred');
-}
-function toggleFav(uid){
-  const on = !isFav(uid);
-  accountToggle('favs', uid, on);
-  toast(on ? 'Added to favourites' : 'Removed from favourites');
-}
-function starredMessages(){
-  const out = [];
-  PEOPLE.forEach(p => (msgs[p.id] || []).forEach(m => { if (!m.pending && isStarred(m.id)) out.push({uid: p.id, m}); }));
-  return out.sort((a, b) => (b.m.at || 0) - (a.m.at || 0));
+/* ---------- Download the Android app (website only) ---------- */
+const APK_FILE = 'letsfind-1.0.apk';
+function showApkPrompt(){
+  if (location.protocol === 'file:') return;   // already inside the Android app
+  modal('Get the letsfind app', `<p>Download the letsfind Android app for faster access and alerts.</p>`, [
+    {label:'Download APK', cls:'primary', fn:() => {
+      const a = document.createElement('a');
+      a.href = APK_FILE; a.download = APK_FILE;
+      document.body.appendChild(a); a.click(); a.remove();
+    }},
+    {label:'Cancel', fn:() => {}}
+  ]);
 }
 
-/* ---------- Message search: full messages with the words highlighted ---------- */
-function hlText(text, q){
-  const t = String(text || '');
-  if (!q) return esc(t);
-  const re = new RegExp('(' + q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ')', 'ig');
-  return t.split(re).map((part, i) => (i % 2 ? `<mark>${esc(part)}</mark>` : esc(part))).join('');
-}
-function msgHitsFor(q){
-  const out = [];
-  PEOPLE.forEach(p => {
-    if (!(rel[p.id] === 'connected' || rel[p.id] === 'blocked') || isChatHidden(p.id)) return;
-    (msgs[p.id] || []).forEach(m => { if (!m.pending && m.text && m.text.toLowerCase().includes(q)) out.push({uid: p.id, m}); });
-  });
-  return out.sort((a, b) => (b.m.at || 0) - (a.m.at || 0)).slice(0, 100);
-}
-function msgRowHtml(uid, m, q){
-  const p = person(uid);
-  return `<div class="conv msg-hit" role="button" tabindex="0" data-act="open-msg" data-id="${esc(uid)}" data-mid="${esc(m.id)}">
-      <div class="avatar" style="background:${tone(uid)};color:${toneInk(uid)}">${initials(p.name)}</div>
-      <div class="conv-main">
-        <div class="conv-top"><span style="font-weight:600;font-size:14.5px">${esc(p.name)}</span><span>${timeLabel(m.at)}</span></div>
-        <div class="hit-text">${m.from === 'me' ? '<b>You:</b> ' : ''}${hlText(m.text, q)}</div>
-      </div>
-      ${isStarred(m.id) ? '<span class="star-mark" title="Starred">★</span>' : ''}
-    </div>`;
-}
-function starredHtml(){
-  const rows = starredMessages().map(({uid, m}) => msgRowHtml(uid, m, '')).join('');
-  return rows || '<div class="empty">No starred messages yet. Open a message’s ⋮ menu and choose Star.</div>';
-}
-function jumpFromSearch(uid, mid){
-  msgQuery = ''; msgFilter = 'all';
-  openChat(uid);
-  setTimeout(() => jumpToMessage(mid), 150);
-}
+/* ---------- Pinned chats ---------- */
+function isPinned(uid){ return ((me && me.pinned) || []).includes(uid); }
 async function togglePin(uid){
   const was = isPinned(uid);
   try {
@@ -3669,7 +3760,7 @@ function renderRailList(){
       <small>${esc(timeLabel(lm && lm.at))}</small>${isUnread ? '<span class="udot" aria-label="Unread"></span>' : ''}
       <button type="button" class="pin-btn" data-act="pin" data-id="${p.id}">${isPinned(p.id) ? 'Unpin' : 'Pin'}</button>
     </div>`;
-  }).join('') || (lfRail ? '' : '<div class="hint" style="padding:10px 8px">No conversations here yet.</div>');
+  }).join('') + railHits() || (lfRail ? '' : '<div class="hint" style="padding:10px 8px">No conversations here yet.</div>');
 }
 function renderRail(){
   const rail = $('#rail');
@@ -3992,10 +4083,10 @@ document.addEventListener('click', e => {
   else if (act === 'allow-location') requestLocation();
   else if (act === 'cancel-reply'){ replyDraft = null; render(); }
   else if (act === 'pin') togglePin(id);
+  else if (act === 'open-msg') openChatAtMessage(id, a.dataset.mid);
   else if (act === 'voice-start') startVoice(openThread);
   else if (act === 'attach') openAttachMenu();
   else if (act === 'toggle-filters'){ dfOpen = !dfOpen; const f = $('#dfilters'); if (f) f.classList.toggle('open', dfOpen); a.textContent = dfOpen ? 'Hide filters' : 'Filters'; }
-  else if (act === 'open-msg') jumpFromSearch(a.dataset.id, a.dataset.mid);
   else if (act === 'chat-menu') openChatMenu(a);
   else if (act === 'msgs-menu') openMsgsMenu(a);
   else if (act === 'vp-toggle') toggleVoice(a.dataset.mid);
